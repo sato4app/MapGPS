@@ -28,7 +28,7 @@
              作業するデータセットだけを開く流れにする（「現在公開中」を見出しに置くのはこのため。
              ↻ は3つ分をまとめて取得するので、1つしか見えないと結果を確かめられない）。
 
-             並び順は更新頻度の高い順（通行止め → ハイキングマップ → 地図タイル）。
+             並び順は更新頻度の高い順（通行止め → ハイキングマップ → 地図・標高タイル）。
 
              開閉は地図の表示とは無関係。地図に出す・出さないは各データセットの
              「地図に表示」に任せる（通行止め地点をハイキングマップデータに重ねて確かめられるように）。 -->
@@ -70,6 +70,10 @@
                     <button class="action-btn publish-btn" id="publishClosureBtn">公開</button>
                     <button id="exportClosureBtn">公開済みデータを出力</button>
                 </div>
+                <div class="row button-row">
+                    <button id="exportDraftClosureBtn"
+                        title="公開で送るのと同じ内容を、公開せずにファイルに保存します（minoh-hiking の確認用サーバーで表示を確かめるときに使います）">公開せずに出力</button>
+                </div>
             </div>
         </details>
 
@@ -110,15 +114,19 @@
                     <button class="action-btn publish-btn" id="publishMapDataBtn">公開</button>
                     <button id="exportMapDataBtn">公開済みデータを出力</button>
                 </div>
+                <div class="row button-row">
+                    <button id="exportDraftMapDataBtn"
+                        title="公開で送るのと同じ内容を、公開せずにファイルに保存します（minoh-hiking の確認用サーバーで表示を確かめるときに使います）">公開せずに出力</button>
+                </div>
             </div>
         </details>
 
-        <!-- 地図タイルのダウンロード領域（DownloadArea が出力した tile_manifest.json）
+        <!-- 地図・標高タイルのダウンロード領域（DownloadArea が出力した tile_manifest.json）
              タイル一覧は地点でもルートでもないが、配信する範囲は地図に重ねないと確かめられない。
-             ズームレベルごとに範囲が違うため、表示するレベルを選べるようにしている -->
+             種類（地図・標高）とズームレベルごとに範囲が違うため、表示する範囲を選べるようにしている -->
         <details class="panel-section" name="dataset">
             <summary class="section-head">
-                <span class="section-title">地図タイルのダウンロード領域</span>
+                <span class="section-title">地図・標高タイルのダウンロード領域</span>
                 <span class="published-row">
                     <span class="label">現在公開中</span>
                     <input type="text" class="text-input" id="tilePublished" readonly>
@@ -137,8 +145,12 @@
                         <input type="checkbox" id="tileVisible" checked>
                         <span>地図に表示</span>
                     </label>
-                    <label class="zoom-label" for="tileZoomSelect">ズームレベル</label>
-                    <select class="select-input" id="tileZoomSelect"></select>
+                </div>
+
+                <!-- 候補は「標高10m z14」のように長いため、「地図に表示」とは行を分ける -->
+                <div class="row">
+                    <label class="label" for="tileTargetSelect">表示する範囲</label>
+                    <select class="select-input" id="tileTargetSelect"></select>
                 </div>
 
                 <div class="summary" id="tileCounts">未読み込み</div>
@@ -152,6 +164,10 @@
                 <div class="row button-row">
                     <button class="action-btn publish-btn" id="publishTileBtn">公開</button>
                     <button id="exportTileBtn">公開済みデータを出力</button>
+                </div>
+                <div class="row button-row">
+                    <button id="exportDraftTileBtn"
+                        title="公開で送るのと同じ内容を、公開せずにファイルに保存します（minoh-hiking の確認用サーバーで表示を確かめるときに使います）">公開せずに出力</button>
                 </div>
             </div>
         </details>

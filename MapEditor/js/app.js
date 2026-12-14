@@ -4,17 +4,25 @@ import { MODES } from './constants.js';
 import { showMessage } from './message.js';
 import { updateStats } from './stats.js';
 import { initializeMap } from './mapCore.js';
-import { getLoadedData, initData, setupFileInput, setupFileExport, setupGeoJsonLoad, setupClosureFileLoad, setupClosureFileExport } from './fileIO.js';
+import { getLoadedData, initData, setupFileInput, setupFileExport, setupGeoJsonLoad, setupRouteSpotExcelLoad, setupRouteSpotExcelExport, setupClosureFileLoad, setupClosureFileExport } from './fileIO.js';
 import * as RouteEditor from './routeEditor.js';
+import * as RouteCompare from './routeCompare.js';
 import * as SpotEditor from './spotEditor.js';
 import * as AreaEditor from './areaEditor.js';
 import * as ClosureEditor from './closureEditor.js';
+import { escapeHtml } from './popup.js';
 
 // 地図とレイヤーの初期化
 const { map, geoJsonLayer, markerMap, spotMarkerMap, areaLayerMap } = initializeMap();
 
 // グローバルアクセス用（最適化関数で使用）
 window.geoJsonLayer = geoJsonLayer;
+
+// ルート編集の初期化（ルートのポップアップを開く地図を設定）
+RouteEditor.initRouteEditor(map);
+
+// ルートの置き換え（比較用ルートの読み込み・候補の表示）の初期化
+RouteCompare.initRouteCompare({ map, markerMap, geoJsonLayer, getLoadedData });
 
 // 登録地点（通行止め・通行困難地点）の初期化
 ClosureEditor.initClosureEditor(map, geoJsonLayer);
@@ -23,6 +31,8 @@ ClosureEditor.initClosureEditor(map, geoJsonLayer);
 setupFileInput(map, geoJsonLayer, markerMap, spotMarkerMap);
 setupFileExport();
 setupGeoJsonLoad(map, geoJsonLayer, markerMap, spotMarkerMap, areaLayerMap);
+setupRouteSpotExcelLoad();
+setupRouteSpotExcelExport();
 setupClosureFileLoad();
 setupClosureFileExport();
 
@@ -51,8 +61,7 @@ document.querySelectorAll('input[name="mode"]').forEach(radio => {
             }
 
             document.getElementById('spotSelect').value = '';
-            document.getElementById('selectedSpotName').value = '';
-            document.getElementById('spotCategory').value = '';
+            SpotEditor.clearSpotInputs();
         }
 
         // エリアモードから離れる場合、エリア関連の状態をリセット
@@ -108,6 +117,9 @@ document.querySelectorAll('input[name="mode"]').forEach(radio => {
         } else if (this.value === MODES.AREA) {
             if (areaPanel) areaPanel.style.display = 'block';
         }
+
+        // 比較用ルートの線はルートの位置編集モードの間だけ表示する
+        RouteCompare.setRouteCompareVisible(this.value === MODES.ROUTE);
     });
 });
 
@@ -124,6 +136,7 @@ document.getElementById('routeStart').addEventListener('change', function () {
         if (RouteEditor.state.isDeleteMode) RouteEditor.exitDeleteMode(markerMap);
         RouteEditor.resetRouteHighlight(markerMap, map, getLoadedData());
     }
+    RouteCompare.updateRouteCompareSelection();
 });
 
 document.getElementById('routeEnd').addEventListener('change', function () {
@@ -134,6 +147,7 @@ document.getElementById('routeEnd').addEventListener('change', function () {
         if (RouteEditor.state.isDeleteMode) RouteEditor.exitDeleteMode(markerMap);
         RouteEditor.resetRouteHighlight(markerMap, map, getLoadedData());
     }
+    RouteCompare.updateRouteCompareSelection();
 });
 
 // route-dropdown-fullの変更イベントリスナー（ルートハイライト）
@@ -152,6 +166,30 @@ document.getElementById('routePath').addEventListener('change', function () {
 
     // ルートをハイライト
     RouteEditor.highlightRoute(selectedRouteId, getLoadedData(), markerMap, map);
+
+    // 名称・英語名を選択したルートの値で表示
+    RouteEditor.refreshRouteNameFields();
+
+    // 比較用ルートの候補を選択したルートのものにする
+    RouteCompare.updateRouteCompareSelection();
+});
+
+// ルートの名称・英語名の変更（Enterキーまたはフォーカス離脱で確定。GeoJSON出力時にルートのFeatureへ付与する）
+[
+    { inputId: 'routeName', field: 'name', label: '名称' },
+    { inputId: 'routeEnglishName', field: 'englishName', label: '英語名' }
+].forEach(({ inputId, field, label }) => {
+    document.getElementById(inputId).addEventListener('change', function () {
+        const routeId = document.getElementById('routePath').value;
+        if (!routeId) return;
+
+        const newValue = this.value.trim();
+        this.value = newValue;
+        if (newValue === RouteEditor.getRouteNames(routeId)[field]) return;
+
+        RouteEditor.setRouteName(routeId, field, newValue);
+        showMessage(newValue ? `ルートの${label}を更新しました` : `ルートの${label}を消去しました`, 'success');
+    });
 });
 
 // 追加・移動ボタン
@@ -329,11 +367,18 @@ document.getElementById('clearRouteBtn').addEventListener('click', async functio
         RouteEditor.state.allRoutes.splice(routeIndex, 1);
     }
 
+    // ルートの名称・英語名も削除
+    RouteEditor.deleteRouteNames(path);
+
     // route-dropdown-shortとroute-dropdown-longを更新
     RouteEditor.updateDropdowns(getLoadedData());
 
     // route-dropdown-fullを更新して選択無し状態にする
     document.getElementById('routePath').value = '';
+    RouteEditor.refreshRouteNameFields();
+
+    // 削除したルートの候補を外す（今のデータに無いルートは候補にしない）
+    RouteCompare.refreshRouteCompare();
 
     showMessage('ルートを削除(=クリア)しました', 'success');
 });
@@ -351,6 +396,7 @@ document.getElementById('resetDropdownBtn').addEventListener('click', function (
     document.getElementById('routeEnd').value = '';
     document.getElementById('routePath').value = '';
     RouteEditor.updateRouteLongDropdown(getLoadedData());
+    RouteCompare.updateRouteCompareSelection();
 });
 
 // ========================================
@@ -399,6 +445,22 @@ document.getElementById('selectedSpotName').addEventListener('blur', function ()
     spotSelect.value = currentIndex;
 
     showMessage('スポット名を更新しました', 'success');
+});
+
+// 英語名の変更（Enterキーまたはフォーカス離脱で確定）。空欄にすると英語名を消去する
+document.getElementById('spotEnglishName').addEventListener('change', function () {
+    const feature = SpotEditor.selectedSpotFeature;
+    if (!feature) return;
+
+    const newValue = this.value.trim();
+    this.value = newValue;
+
+    // 表示は改行をスペースに変換しているため、表示と同じ値なら「未編集」とみなす
+    const currentValue = (feature.properties && feature.properties.englishName) || '';
+    if (newValue === RouteEditor.normalizeId(currentValue)) return;
+
+    SpotEditor.setSpotEnglishName(feature, newValue);
+    showMessage(newValue ? 'スポットの英語名を更新しました' : 'スポットの英語名を消去しました', 'success');
 });
 
 // スポット区分ドロップダウンの変更イベントリスナー
@@ -520,8 +582,7 @@ document.getElementById('deleteSpotBtn').addEventListener('click', function () {
 
     // ドロップダウンの選択をクリア
     document.getElementById('spotSelect').value = '';
-    document.getElementById('selectedSpotName').value = '';
-    document.getElementById('spotCategory').value = '';
+    SpotEditor.clearSpotInputs();
 
     showMessage('スポットを削除しました', 'success');
 });
@@ -737,7 +798,7 @@ if (areaNameInput) {
 
         // 選択中レイヤーのポップアップとラベルも更新
         if (AreaEditor.selectedAreaLayer) {
-            AreaEditor.selectedAreaLayer.bindPopup(`<b>${newName}</b>`);
+            AreaEditor.selectedAreaLayer.bindPopup(`<b>${escapeHtml(newName)}</b>`);
             AreaEditor.bindAreaLabel(AreaEditor.selectedAreaFeature, AreaEditor.selectedAreaLayer);
         }
 

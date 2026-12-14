@@ -10,7 +10,10 @@
 
     <!-- セキュリティとパフォーマンスのためのメタタグ -->
     <meta http-equiv="X-Content-Type-Options" content="nosniff">
-    
+    <!-- スクリプトの読み込み元を自サイトと既知のCDNに限定（XSS時の被害を軽減） -->
+    <meta http-equiv="Content-Security-Policy"
+        content="script-src 'self' https://unpkg.com https://cdn.sheetjs.com">
+
     <!-- ファビコンのリクエストを抑制して404エラーを防ぐ -->
     <link rel="icon" href="data:;base64,iVBORw0KGgo=">
 
@@ -26,7 +29,9 @@
         crossorigin=""></script>
 
     <!-- SheetJS ライブラリを読み込み -->
-    <script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
+        integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT"
+        crossorigin="anonymous"></script>
 
     <!-- アプリケーション固有のスタイルシート -->
     <link rel="stylesheet" href="styles.css">
@@ -82,7 +87,13 @@
                     <label for="locationField">名称</label>
                     <input type="text" id="locationField" placeholder="名称を表示" maxlength="20" tabindex="2">
                 </div>
-                
+
+                <!-- 英語名 -->
+                <div class="info-field-row">
+                    <label for="englishNameField">英語名</label>
+                    <input type="text" id="englishNameField" placeholder="英語名を入力" maxlength="40" tabindex="3">
+                </div>
+
                 <!-- 緯度 -->
                 <div class="info-field-row">
                     <label for="latDecimalField">緯度</label>
@@ -111,7 +122,7 @@
                 <!-- 備考 -->
                 <div class="info-field-row">
                     <label for="remarksField">備考</label>
-                    <input type="text" id="remarksField" placeholder="備考を入力" maxlength="50" tabindex="3">
+                    <input type="text" id="remarksField" placeholder="備考を入力" maxlength="50" tabindex="4">
                 </div>
                 
                 <!-- ポイント操作ボタン -->

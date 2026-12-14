@@ -22,7 +22,8 @@ body {
     padding: 16px 20px;
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
     z-index: 1000;
-    width: 300px;
+    /* 最も長い見出し「地図・標高タイルのダウンロード領域」が1行に収まる幅 */
+    width: 320px;
     max-height: calc(100vh - 40px);
     overflow-y: auto;
     box-sizing: border-box;
@@ -213,15 +214,10 @@ body {
     white-space: nowrap;
 }
 
-/* ズームレベルの見出し。「地図に表示」と同じ行に置き、右端へ寄せる */
-.zoom-label {
-    font-size: 12px;
-    white-space: nowrap;
-    margin-left: auto;
-    cursor: pointer;
-}
-
+/* 表示する範囲（地図・標高タイル）の選択欄。「公開バージョン」の入力欄と同じく行の残りを使う */
 .select-input {
+    flex: 1;
+    min-width: 0;
     padding: 5px 4px;
     font-size: 12px;
     border: 2px solid #333;
@@ -389,6 +385,27 @@ input[type="file"] {
     white-space: normal;
     word-wrap: break-word;
     overflow-wrap: break-word;
+}
+
+/* 重なった地点を並べたポップアップ。左に種別のマーカーを添え、地点ごとに罫線で区切る */
+.popup-point {
+    display: flex;
+    gap: 6px;
+}
+
+.popup-point + .popup-point {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid #ddd;
+}
+
+.popup-point > svg {
+    flex-shrink: 0;
+    margin-top: 3px;
+}
+
+.popup-point > div {
+    min-width: 0;
 }
 
 /* ===== トーストメッセージ ===== */

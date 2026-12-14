@@ -13,6 +13,9 @@
 // 画面は「いまユーザーに見えているもの」を映すことを原則とする。公開に失敗したときは
 // 読み込んだデータを捨てて公開中の状態へ戻し、地図と件数が公開されていない内容を
 // 映したままになるのを防ぐ。
+//
+// 「公開せずに出力」は、公開で送るのと同じ内容をファイルに保存するだけで、サーバーには何も送らない。
+// minoh-hiking の確認用サーバー（scripts/dev-server.mjs）に渡して、公開前に利用者アプリの表示を確かめるのに使う。
 
 import {
     API_URLS, PUBLISH_TOKEN_KEY, MAPDATA_TYPES, MAPDATA_TYPE_LABELS, TILE_COUNT_UNIT
@@ -45,6 +48,13 @@ function validateGeoJson(data) {
     return null;
 }
 
+// 公開中が0件なら、読み込み済みにはしない。公開API は保存先の読み取りに失敗しても 200 で0件を返すため、
+// 読み込み済みにすると、失敗後にもう一度「公開」を押しただけで全消去になりうる。
+function restoreGeoJson(dataModule, json) {
+    if (Array.isArray(json.features) && json.features.length === 0) dataModule.clear();
+    else dataModule.load(json);
+}
+
 function breakdownMapData(geojson) {
     const counts = {};
     (geojson.features || []).forEach(f => {
@@ -72,8 +82,21 @@ function breakdownClosures(geojson) {
 
 // タイル一覧はレイヤー別の枚数で示す。壊れたマニフェストや取り違えは、
 // 合計だけを見ても気づきにくく、レイヤー別なら公開直前に捕まえられる。
+// 地図と標高は分けない（レイヤーキーで見分けられる。dem10_z14_default 等）
 function breakdownTiles(manifest) {
     return TileData.layerCountsOf(manifest).map(l => ({ label: l.key, count: l.count }));
+}
+
+// 公開中には標高タイルがあり、これから公開するデータに無いときに知らせる。
+// DownloadArea でルートを読み込まずに出力したファイルには標高のレイヤーが無く、
+// 公開すると配信中の標高タイルの一覧が消える。減少の一覧にも出るが、
+// レイヤーキーが並ぶだけでは「標高が丸ごと消える」ことに気づきにくい。
+function tileConfirmNotes(publishedData, nextData) {
+    if (!TileData.hasDemTiles(publishedData) || TileData.hasDemTiles(nextData)) return [];
+    return [
+        '【注意】標高タイルの一覧が配信から消えます。',
+        '  DownloadArea でルートを読み込まずに出力したファイルではありませんか。'
+    ];
 }
 
 // ===== 出力ファイル名 =====
@@ -93,6 +116,7 @@ function fileVersion(published) {
 // validate / count / restore をデータセット側に持たせているのは、tiles が
 // GeoJSON ではないため（契約 2.1 §3.6）。共通処理から FeatureCollection の
 // 決め打ちを外し、形の違いはこの表に閉じ込める。
+// confirmNotes（任意）は、確認ダイアログに足す注意の行を返す（公開中のデータ, これから公開するデータ）。
 //
 // 並び順は index.html のパネルと揃える（更新頻度の高い順）。
 const DATASETS = {
@@ -106,9 +130,10 @@ const DATASETS = {
         buttonId: 'publishClosureBtn',
         versionInputId: 'closureVersion',
         exportButtonId: 'exportClosureBtn',
+        draftButtonId: 'exportDraftClosureBtn',
         isLoaded: () => ClosureData.isLoaded(),
         build: () => ClosureData.buildPublishData(),
-        restore: json => ClosureData.load(json),
+        restore: json => restoreGeoJson(ClosureData, json),
         validate: validateGeoJson,
         count: countFeatures,
         breakdown: breakdownClosures,
@@ -127,9 +152,10 @@ const DATASETS = {
         buttonId: 'publishMapDataBtn',
         versionInputId: 'mapDataVersion',
         exportButtonId: 'exportMapDataBtn',
+        draftButtonId: 'exportDraftMapDataBtn',
         isLoaded: () => MapData.isLoaded(),
         build: () => MapData.buildPublishData(),
-        restore: json => MapData.load(json),
+        restore: json => restoreGeoJson(MapData, json),
         validate: validateGeoJson,
         count: countFeatures,
         breakdown: breakdownMapData,
@@ -141,7 +167,7 @@ const DATASETS = {
     },
     tiles: {
         key: 'tiles',
-        label: '地図タイルのダウンロード領域',
+        label: '地図・標高タイルのダウンロード領域',
         url: API_URLS.tiles,
         unit: TILE_COUNT_UNIT,
         sourceApp: 'DownloadArea',
@@ -149,13 +175,15 @@ const DATASETS = {
         buttonId: 'publishTileBtn',
         versionInputId: 'tileVersion',
         exportButtonId: 'exportTileBtn',
+        draftButtonId: 'exportDraftTileBtn',
         isLoaded: () => TileData.isLoaded(),
         build: () => TileData.buildPublishData(),
         restore: json => TileData.load(json),
         validate: TileData.findFormatProblem,
         count: TileData.countTilesOf,
         breakdown: breakdownTiles,
-        // レイヤー別の枚数は5つあり名前に入れると長すぎるため、レイヤー数と合計だけを付ける
+        confirmNotes: tileConfirmNotes,
+        // レイヤー別の枚数は5〜8つあり名前に入れると長すぎるため、レイヤー数と合計だけを付ける
         fileName: p => `TileManifest-${fileVersion(p)}`
             + `_L${TileData.layerCountsOf(p).length}_T${TileData.countTilesOf(p)}.json`
     }
@@ -310,8 +338,8 @@ function findDecreases(publishedBreakdown, nextBreakdown) {
 
 // 確認ダイアログ。version は運用者が決めるが、番号を見ても内容の取り違えは分からない
 // （古いファイルから新しい番号で公開できてしまう）。種別ごとの件数差分を並記し、
-// 誤ったファイルからの公開に気づけるようにする。
-function buildConfirmMessage(dataset, published, publishedBreakdown, next) {
+// 誤ったファイルからの公開に気づけるようにする。notes はデータセット固有の注意（confirmNotes）
+function buildConfirmMessage(dataset, published, publishedBreakdown, next, notes) {
     const lines = [`${dataset.label}をユーザーへ公開します。`, ''];
 
     if (published) {
@@ -342,6 +370,10 @@ function buildConfirmMessage(dataset, published, publishedBreakdown, next) {
                 lines.push(`  ${d.label} ${d.before} → ${d.after}（${d.after - d.before}）`);
             });
         }
+    }
+
+    if (notes.length > 0) {
+        lines.push('', ...notes);
     }
 
     if (next.count === 0) {
@@ -463,10 +495,13 @@ async function restoreToPublished(dataset) {
     showMessage(`公開中の${dataset.label}に戻しました`, 'warning');
 }
 
-async function publishDataset(dataset) {
+// 公開で送る内容（読み込んだデータ + 公開バージョン）を組み立てる。公開と「公開せずに出力」で共通にし、
+// 出力したファイルが公開で送る内容と同じになるようにする。
+// 読み込み・公開バージョン・体裁に問題があれば知らせて null を返す。action は案内の文言（'公開' / '出力'）
+function buildPublishPayload(dataset, action) {
     if (!dataset.isLoaded()) {
-        showMessage(`公開する${dataset.label}が読み込まれていません`, 'warning');
-        return;
+        showMessage(`${action}する${dataset.label}が読み込まれていません`, 'warning');
+        return null;
     }
 
     // 公開バージョンは送信側が決める（契約 §4.2）。形式はここで確かめる。
@@ -475,7 +510,7 @@ async function publishDataset(dataset) {
     if (!isValidVersion(version)) {
         showMessage('公開バージョンは yyyy.nn 形式で入力してください（例: 2026.01）', 'error');
         versionInput(dataset).focus();
-        return;
+        return null;
     }
 
     // version は公開時に決まるため、データモジュールではなくここで足す。
@@ -487,9 +522,36 @@ async function publishDataset(dataset) {
 
     const invalid = dataset.validate(data);
     if (invalid) {
-        showMessage(`公開できません: ${invalid}`, 'error');
-        return;
+        showMessage(`${action}できません: ${invalid}`, 'error');
+        return null;
     }
+    return data;
+}
+
+// ===== 公開せずに出力（確認用） =====
+
+// 公開で送るのと同じ内容を、公開せずにファイルに保存する（サーバーには何も送らない）。
+// minoh-hiking の確認用サーバー（scripts/dev-server.mjs）に渡すと、公開した場合と同じデータで
+// 利用者アプリの表示を確かめられる。公開すると、すぐに利用者アプリへ届いてしまうため。
+// updatedAt は公開時にサーバーが付けるため入れない。
+// ファイル名は「公開済みデータを出力」と同じ形に「_未公開」を付け、公開済みのファイルと見分けられるようにする
+async function exportDraft(dataset) {
+    const data = buildPublishPayload(dataset, '出力');
+    if (!data) return;
+
+    const fileName = dataset.fileName(data).replace(/(\.[^.]+)$/, '_未公開$1');
+    const saved = await saveAsFile(data, fileName);
+    if (saved) {
+        showMessage(`公開前の${dataset.label}（${data.version}）を出力しました（公開はしていません）`, 'success');
+    }
+}
+
+// ===== 公開の実行 =====
+
+async function publishDataset(dataset) {
+    const data = buildPublishPayload(dataset, '公開');
+    if (!data) return;
+    const { version } = data;
 
     // 確認ダイアログに並記するため、その場で最新の公開データを取得する。
     // 種別ごとの内訳を出すには本体が要るため、ここでは本体を取りに行く
@@ -509,8 +571,12 @@ async function publishDataset(dataset) {
     }
 
     const next = { version, breakdown: dataset.breakdown(data), count: dataset.count(data) };
+    // 公開中のデータを取得できなかったときは比べようがないため、注意は出さない
+    const notes = publishedData && dataset.confirmNotes
+        ? dataset.confirmNotes(publishedData, data)
+        : [];
 
-    if (!confirm(buildConfirmMessage(dataset, published, publishedBreakdown, next))) {
+    if (!confirm(buildConfirmMessage(dataset, published, publishedBreakdown, next, notes))) {
         return;
     }
 
@@ -559,6 +625,7 @@ export function setupPublish(onDataChanged) {
     Object.values(DATASETS).forEach(dataset => {
         bindBusyButton(dataset.buttonId, () => publishDataset(dataset));
         bindBusyButton(dataset.exportButtonId, () => exportPublished(dataset));
+        bindBusyButton(dataset.draftButtonId, () => exportDraft(dataset));
 
         versionInput(dataset).addEventListener('input', function () {
             this.dataset.edited = 'true';

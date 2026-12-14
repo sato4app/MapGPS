@@ -28,9 +28,12 @@ export class GPSDataManager {
 
     // Excelデータを解析
     parseExcelData(jsonData) {
-        this.gpsPoints = [];
+        // 解析し終えてから置き換える。途中でエラーになった場合は、それまでのポイントを残す
+        // （先に空にすると、画面にはマーカーが残ったまま領域の算出対象だけが消える）
+        const points = [];
 
         if (jsonData.length < 2) {
+            this.gpsPoints = points;
             return;
         }
 
@@ -94,8 +97,10 @@ export class GPSDataManager {
                 category: categoryValue || CONFIG.CATEGORIES.GPS
             };
 
-            this.gpsPoints.push(point);
+            points.push(point);
         }
+
+        this.gpsPoints = points;
     }
 
     // ヘッダー行から各列のインデックスを特定（完全一致）

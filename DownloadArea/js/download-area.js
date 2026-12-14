@@ -1,9 +1,11 @@
 // Download領域の可視化およびタイル/GeoJSONファイル生成
 // - 各ポイントを中心に半径(z=17/z=18)の円を地図に描画
+// - 読み込んだルート沿いの標高タイル（10m / 5m / 1m）を算出
 // - 「Download領域の指定ファイルを出力」で tile_buffers.geojson と tile_manifest.json を出力
 import { CONFIG } from './config.js';
 
 const DA = CONFIG.DOWNLOAD_AREA;
+const DEM = DA.DEM;
 
 export class DownloadAreaManager {
     constructor(mapManager, gpsDataManager, fileHandler) {
@@ -15,13 +17,20 @@ export class DownloadAreaManager {
         this.tileGridLayer = L.layerGroup().addTo(this.mapManager.getMap());
         // 「領域を表示」ボタンで切り替える円描画/タイル統計の表示フラグ。初期は非表示。
         this.areaDisplayEnabled = false;
-        // タイルグリッド図示で対象とするズームレベル。null のとき非表示。
-        this.tileGridZoom = null;
+        // タイルグリッド図示の対象。null のとき非表示。
+        // 地図タイルは { kind: 'map', z }、標高タイルは { kind: 'dem', id }（id は DEM.LAYERS のキー）。
+        this.tileGridTarget = null;
         // バッファ半径(m)。画面のスライドバーで変更可能。初期値は設定のデフォルト。
         this.bufferR17 = DA.BUFFER_M_Z17;
         this.bufferR18 = DA.BUFFER_M_Z18;
+        // 標高タイルの範囲：ルートからの片側の幅(m)。画面のスライドバーで変更可能。
+        this.demRouteBufferM = DEM.ROUTE_BUFFER_M;
         // ルートGeoJSON由来の中間点 [{lat, lng}, ...]。円バッファなし、点を含むタイル1枚のみ対象。
         this.routeWaypoints = [];
+        // ルートの線（GeoJSON の座標列 [[lng, lat], ...] の配列）。tile_buffers.geojson の出力に使う。
+        this.routeLines = [];
+        // ルートを ROUTE_SAMPLE_STEP_M 以下の間隔に細分化した点列 [{lat, lng}, ...]。標高タイルの算出に使う。
+        this.routeSamples = [];
         // ルート線描画レイヤー（中間点の視覚化用）
         this.routeLineLayer = L.layerGroup().addTo(this.mapManager.getMap());
     }
@@ -42,14 +51,50 @@ export class DownloadAreaManager {
                 this.routeWaypoints.push({ lng: c[0], lat: c[1] });
             }
         }
+        this.routeLines = lineStrings;
+        this.routeSamples = this.densifyLines(lineStrings, DEM.ROUTE_SAMPLE_STEP_M);
 
         // 領域表示中なら、タイル統計とタイルグリッド矩形も再計算・再描画
         if (this.areaDisplayEnabled) {
             this.updateTileStatsDisplay();
+            this.updateDemStatsDisplay();
             this.updateTileGrid();
         }
 
         return { lineCount: lineStrings.length, pointCount: this.routeWaypoints.length };
+    }
+
+    // ルートが読み込まれているか（標高タイルはルートがあるときだけ出力する）
+    hasRoute() {
+        return this.routeSamples.length > 0;
+    }
+
+    // 線（[[lng, lat], ...] の配列）を、隣り合う点の間隔が stepM 以下になるよう細分化した点列を返す。
+    // 頂点だけで判定すると、頂点の間で線が角をかすめるタイルを取りこぼすため。
+    // 区間は短いので、経緯度の線形補間で足りる。
+    densifyLines(lines, stepM) {
+        const samples = [];
+        for (const coords of lines) {
+            for (let i = 0; i < coords.length; i++) {
+                const [lng, lat] = coords[i];
+                if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+                if (i > 0) {
+                    const [lng0, lat0] = coords[i - 1];
+                    if (Number.isFinite(lng0) && Number.isFinite(lat0)) {
+                        const d = this.haversineM(lat0, lng0, lat, lng);
+                        const n = Math.ceil(d / stepM);
+                        for (let k = 1; k < n; k++) {
+                            samples.push({
+                                lng: lng0 + (lng - lng0) * k / n,
+                                lat: lat0 + (lat - lat0) * k / n
+                            });
+                        }
+                    }
+                }
+                samples.push({ lng, lat });
+            }
+        }
+        return samples;
     }
 
     // GeoJSON から LineString の coordinates 配列を全て取り出す。
@@ -92,15 +137,43 @@ export class DownloadAreaManager {
         return this.bufferR18;
     }
 
-    // タイルグリッド図示の対象ズームレベルを設定して再描画。
-    // zoom に null を渡すとグリッドを非表示にする。
-    setTileGridZoom(zoom) {
-        this.tileGridZoom = (zoom === null || zoom === undefined) ? null : Number(zoom);
+    // 標高タイルの範囲（ルートからの片側の幅 m）を設定し、標高の統計と図示を更新する。
+    // 円バッファには関係しないため、円は描き直さない。
+    setDemRouteBuffer(meters) {
+        this.demRouteBufferM = Number(meters);
+        if (this.areaDisplayEnabled) {
+            this.updateDemStatsDisplay();
+            this.updateTileGrid();
+        }
+    }
+
+    getDemRouteBuffer() {
+        return this.demRouteBufferM;
+    }
+
+    // タイルグリッド図示の対象を設定して再描画。
+    // value は画面の選択値: '' / null（非表示）、'10'〜'18'（地図タイルのズーム）、
+    // 'dem10' / 'dem5' / 'dem1'（標高タイル。DEM.LAYERS のキー）。
+    setTileGridTarget(value) {
+        this.tileGridTarget = this.parseTileGridValue(value);
         this.updateTileGrid();
     }
 
-    getTileGridZoom() {
-        return this.tileGridZoom;
+    // 選択値を図示の対象に変換する。該当しなければ null（非表示）。
+    parseTileGridValue(value) {
+        if (value === null || value === undefined || value === '') return null;
+        if (DEM.LAYERS[value]) return { kind: 'dem', id: value };
+        const z = Number(value);
+        return Number.isInteger(z) ? { kind: 'map', z } : null;
+    }
+
+    // 図示の対象を画面のメッセージ用の文字列にする（例: 「z=17」「標高5m（z=15）」）
+    describeTileGridValue(value) {
+        const target = this.parseTileGridValue(value);
+        if (!target) return '';
+        if (target.kind === 'map') return `z=${target.z}`;
+        const def = DEM.LAYERS[target.id];
+        return `標高${def.label}（z=${def.z}）`;
     }
 
     // 領域表示のON/OFFを切り替えて再描画
@@ -143,6 +216,7 @@ export class DownloadAreaManager {
         // 領域表示OFF時は円を描画せず、タイル統計もリセット表示にする
         if (!this.areaDisplayEnabled) {
             this.resetTileStatsDisplay();
+            this.resetDemStatsDisplay();
             this.updateTileGrid();
             return;
         }
@@ -166,7 +240,17 @@ export class DownloadAreaManager {
         }
 
         this.updateTileStatsDisplay();
+        this.updateDemStatsDisplay();
         this.updateTileGrid();
+    }
+
+    // ルートGeoJSON由来の中間点を含むタイルを返す（[[x, y], ...]）。
+    // 円バッファは作らず、点を含むタイル1枚のみを対象にする。
+    // 対象ズーム（ROUTE_WAYPOINT_ZOOM_LEVELS）以外では空配列を返す。
+    // 統計・タイルグリッド図示・tile_manifest.json で共通に使い、3つの結果を一致させる。
+    routeTilesForZoom(z) {
+        if (!DA.ROUTE_WAYPOINT_ZOOM_LEVELS.includes(z)) return [];
+        return this.routeWaypoints.map(w => this.lonLatToTile(w.lng, w.lat, z));
     }
 
     // 指定ズームレベルの対象タイル集合を返す。Map<"x,y", {x, y}>。
@@ -182,27 +266,70 @@ export class DownloadAreaManager {
                 tiles.set(`${x},${y}`, { x, y });
             }
         }
-        // ルートGeoJSON由来の中間点: z=17/z=18 でのみ、点を含むタイル1枚を加算
-        if (z === DA.Z17 || z === DA.Z18) {
-            for (const w of this.routeWaypoints) {
-                const [x, y] = this.lonLatToTile(w.lng, w.lat, z);
+        // ルートGeoJSON由来の中間点: 点を含むタイル1枚を加算
+        for (const [x, y] of this.routeTilesForZoom(z)) {
+            tiles.set(`${x},${y}`, { x, y });
+        }
+        return tiles;
+    }
+
+    // 標高タイルの対象を返す。{ dem10: Map, dem5: Map, dem1: Map }（Map<"x,y", {x, y}>）。
+    // 統計・タイルグリッド図示・出力ファイルで共通に使い、結果を一致させる。
+    // - 5m / 1m: ルートから片側 demRouteBufferM 以内に掛かるタイル
+    // - 10m: 5m の親タイル。5m のデータが無い所を、どこでも 10m で補えるようにするため
+    // ルートが無ければ、すべて空。
+    collectDemTiles() {
+        const L5 = DEM.LAYERS.dem5;
+        const L10 = DEM.LAYERS.dem10;
+        const dem5 = this.routeCorridorTiles(L5.z);
+
+        const shift = L5.z - L10.z;
+        const dem10 = new Map();
+        for (const { x, y } of dem5.values()) {
+            const px = x >> shift;
+            const py = y >> shift;
+            dem10.set(`${px},${py}`, { x: px, y: py });
+        }
+
+        const dem1 = this.routeCorridorTiles(DEM.LAYERS.dem1.z);
+        return { dem10, dem5, dem1 };
+    }
+
+    // ルートから片側 demRouteBufferM 以内に掛かるタイル（Map<"x,y", {x, y}>）。
+    // 細分化した点ごとに、その幅の円に触れるタイルを集める（点を並べた円の和がルート沿いの帯になる）。
+    // カバー率による足切りはしない。帯は多数の円の重なりで、円1つ分のカバー率では帯の掛かり方を表せず、
+    // 3D表示では縁のタイルが欠けると地形が途切れるため。幅0のときは点を含むタイルだけになる。
+    routeCorridorTiles(z) {
+        const tiles = new Map();
+        for (const s of this.routeSamples) {
+            for (const [x, y] of this.tilesForPoint(s.lat, s.lng, this.demRouteBufferM, z, false)) {
                 tiles.set(`${x},${y}`, { x, y });
             }
         }
         return tiles;
     }
 
-    // ズーム別の対象タイル矩形を地図に描画する。
-    // tileGridZoom が null、または領域表示OFF のときは何も描かない。
+    // 対象タイルの矩形を地図に描画する。
+    // tileGridTarget が null、または領域表示OFF のときは何も描かない。
     updateTileGrid() {
         this.tileGridLayer.clearLayers();
-        if (this.tileGridZoom === null || !this.areaDisplayEnabled) {
+        if (this.tileGridTarget === null || !this.areaDisplayEnabled) {
             return;
         }
 
-        const z = this.tileGridZoom;
-        const color = CONFIG.TILE_GRID_COLORS[z] || '#1d4ed8';
-        const tiles = this.collectTilesForZoom(z);
+        let z, color, tiles, labelPrefix;
+        if (this.tileGridTarget.kind === 'dem') {
+            const def = DEM.LAYERS[this.tileGridTarget.id];
+            z = def.z;
+            color = CONFIG.DEM_GRID_COLOR;
+            tiles = this.collectDemTiles()[this.tileGridTarget.id];
+            labelPrefix = `標高${def.label} `;
+        } else {
+            z = this.tileGridTarget.z;
+            color = CONFIG.TILE_GRID_COLORS[z] || '#1d4ed8';
+            tiles = this.collectTilesForZoom(z);
+            labelPrefix = '';
+        }
 
         for (const { x, y } of tiles.values()) {
             const bbox = this.tileToBBox(x, y, z);
@@ -212,7 +339,7 @@ export class DownloadAreaManager {
             ).addTo(this.tileGridLayer);
         }
 
-        // タイル群の中心付近に「z=NN: M枚」のラベルを表示する。
+        // タイル群の中心付近に「z=NN: M枚」（標高は「標高5m z=15: M枚」）のラベルを表示する。
         if (tiles.size > 0) {
             const labelLatLng = this.tileGridLabelLatLng(tiles, z);
             L.marker(labelLatLng, {
@@ -220,7 +347,7 @@ export class DownloadAreaManager {
                 icon: L.divIcon({
                     className: 'tile-grid-label',
                     html: `<span style="border-color:${color};color:${color}">`
-                        + `z=${z}: ${tiles.size.toLocaleString()}枚</span>`
+                        + `${labelPrefix}z=${z}: ${tiles.size.toLocaleString()}枚</span>`
                 })
             }).addTo(this.tileGridLayer);
         }
@@ -264,7 +391,7 @@ export class DownloadAreaManager {
 
     // ズーム別タイル統計を計算（[{ z, count, sizeMB, tiles }, ...]）
     // - Excel由来のポイント: z=18 は z18 半径、それ以外は z17 半径の円バッファ
-    // - ルートGeoJSON由来の中間点: z=17 と z=18 で「点を含むタイル1枚」のみを加算
+    // - ルートGeoJSON由来の中間点: z=14〜18 で「点を含むタイル1枚」のみを加算（z=10〜13 は加算しない）
     // tiles は [{x, y}, ...]（実測HEADリクエスト用）。
     calculateTileStats() {
         const points = this.getEffectivePoints();
@@ -283,12 +410,9 @@ export class DownloadAreaManager {
                 }
             }
 
-            // ルートGeoJSON由来の中間点: z=17/z=18 でのみ、点を含むタイル1枚を加算
-            if (z === DA.Z17 || z === DA.Z18) {
-                for (const w of this.routeWaypoints) {
-                    const [x, y] = this.lonLatToTile(w.lng, w.lat, z);
-                    tileSet.add(`${x},${y}`);
-                }
+            // ルートGeoJSON由来の中間点: 点を含むタイル1枚を加算
+            for (const [x, y] of this.routeTilesForZoom(z)) {
+                tileSet.add(`${x},${y}`);
             }
 
             const tiles = Array.from(tileSet).map(k => {
@@ -348,51 +472,125 @@ export class DownloadAreaManager {
         setField('tileSizeTotal', totalSizeMB.toFixed(1));
     }
 
-    // タイル座標(x, y, z)から地理院タイルのURLを生成
-    tileUrl(x, y, z) {
-        return CONFIG.GSI_TILE_URL
+    // 標高タイルの統計を計算（[{ id, z, tileset, label, count, sizeMB, tiles }, ...]。DEM.ORDER の順）
+    // サイズは種類ごとの平均（avgKB）で推定する。地図タイルの平均（AVG_TILE_KB）とは大きく違うため。
+    calculateDemStats() {
+        const demTiles = this.collectDemTiles();
+        return DEM.ORDER.map(id => {
+            const def = DEM.LAYERS[id];
+            const tiles = Array.from(demTiles[id].values());
+            return {
+                id,
+                z: def.z,
+                tileset: def.tileset,
+                label: def.label,
+                count: tiles.length,
+                sizeMB: tiles.length * def.avgKB / 1024,
+                tiles
+            };
+        });
+    }
+
+    // 標高タイルの統計表示欄を更新（10m / 5m / 1m / 合計）
+    // 引数 stats を省略すると平均推定で計算する。
+    updateDemStatsDisplay(stats = null) {
+        stats = stats || this.calculateDemStats();
+        let totalCount = 0;
+        let totalSizeMB = 0;
+        for (const s of stats) {
+            this.setStatsField(`demCount_${s.id}`, s.count.toLocaleString());
+            this.setStatsField(`demSize_${s.id}`, s.sizeMB.toFixed(1));
+            totalCount += s.count;
+            totalSizeMB += s.sizeMB;
+        }
+        this.setStatsField('demCountTotal', totalCount.toLocaleString());
+        this.setStatsField('demSizeTotal', totalSizeMB.toFixed(1));
+    }
+
+    // 標高タイルの統計表示欄をすべて0にリセット（領域非表示時に使用）
+    resetDemStatsDisplay() {
+        for (const id of DEM.ORDER) {
+            this.setStatsField(`demCount_${id}`, '0');
+            this.setStatsField(`demSize_${id}`, '0.0');
+        }
+        this.setStatsField('demCountTotal', '0');
+        this.setStatsField('demSizeTotal', '0.0');
+    }
+
+    setStatsField(id, value) {
+        const el = document.getElementById(id);
+        if (el) el.value = value;
+    }
+
+    // タイル座標(x, y, z)と種類（std / dem5a_png など）から地理院タイルのURLを生成
+    tileUrl(x, y, z, tileset = DA.MAP_TILESET) {
+        return CONFIG.GSI_TILESET_URL
+            .replace('{tileset}', tileset)
             .replace('{z}', z)
             .replace('{x}', x)
             .replace('{y}', y);
     }
 
-    // 1タイルの実バイト数を HEAD リクエストで取得（取得失敗時は0）
-    async fetchTileSize(x, y, z) {
+    // 1タイルの実バイト数を HEAD リクエストで取得する。戻り値: { bytes, missing }
+    // missing は 404（そのタイルにデータが無い）のとき true。標高タイルは海や未整備の所に無い。
+    // それ以外の失敗は bytes: 0 として扱い、処理は続ける。
+    async fetchTileSize(x, y, z, tileset = DA.MAP_TILESET) {
         try {
-            const res = await fetch(this.tileUrl(x, y, z), { method: 'HEAD' });
-            if (!res.ok) return 0;
+            const res = await fetch(this.tileUrl(x, y, z, tileset), { method: 'HEAD' });
+            if (res.status === 404) return { bytes: 0, missing: true };
+            if (!res.ok) return { bytes: 0, missing: false };
             const len = res.headers.get('Content-Length');
-            return len ? Number(len) : 0;
+            return { bytes: len ? Number(len) : 0, missing: false };
         } catch {
-            return 0;
+            return { bytes: 0, missing: false };
         }
     }
 
-    // 全レベルのタイルへ直列0.1秒間隔でHEADリクエストし、実サイズ合計で表示を更新する。
+    // 地図タイル（kind='map'）または標高タイル（kind='dem'）の全レベルへ、直列0.1秒間隔で
+    // HEADリクエストし、実サイズ合計でその統計表を更新する。地図と標高は欄が別なので、別々に測る。
     // onProgress(done, total) が指定されていれば進捗を通知する。
-    async measureTileSizes(onProgress = null) {
-        const stats = this.calculateTileStats();
+    // 戻り値の demMissing は、データの無い（404）標高タイルがあった種類の一覧 [{ label, z, missing }]
+    // （地図タイルを測ったときは空）。
+    async measureTileSizes(kind, onProgress = null) {
+        const isDem = (kind === 'dem');
+        const stats = isDem ? this.calculateDemStats() : this.calculateTileStats();
         const total = stats.reduce((sum, s) => sum + s.count, 0);
         if (total === 0) {
             return { success: false, reason: 'empty' };
         }
 
         let done = 0;
-        // 各レベルの実サイズ(byte)を集計
-        const measured = [];
-        for (const s of stats) {
+        // 1レベル分の実サイズを集計する
+        const measureLevel = async (s, tileset) => {
             let sizeBytes = 0;
+            let missing = 0;
             for (const t of s.tiles) {
-                sizeBytes += await this.fetchTileSize(t.x, t.y, s.z);
+                const result = await this.fetchTileSize(t.x, t.y, s.z, tileset);
+                sizeBytes += result.bytes;
+                if (result.missing) missing++;
                 done++;
                 if (onProgress) onProgress(done, total);
                 await new Promise(resolve => setTimeout(resolve, 100)); // 0.1秒間隔
             }
-            measured.push({ z: s.z, count: s.count, sizeMB: sizeBytes / (1024 * 1024) });
+            return { ...s, sizeMB: sizeBytes / (1024 * 1024), missing };
+        };
+
+        const measured = [];
+        for (const s of stats) {
+            measured.push(await measureLevel(s, isDem ? s.tileset : DA.MAP_TILESET));
         }
 
-        this.updateTileStatsDisplay(measured);
-        return { success: true, tileCount: total };
+        if (isDem) {
+            this.updateDemStatsDisplay(measured);
+        } else {
+            this.updateTileStatsDisplay(measured);
+        }
+        const demMissing = isDem
+            ? measured
+                .filter(s => s.missing > 0)
+                .map(s => ({ label: s.label, z: s.z, missing: s.missing }))
+            : [];
+        return { success: true, tileCount: total, demMissing };
     }
 
     // 円のポリゴン近似（[lng, lat] の配列、最後の点で閉じる）
@@ -425,6 +623,8 @@ export class DownloadAreaManager {
     // tile_buffers.geojson を生成
     // z=14/15/16/17 は同じ z17 バッファ半径を共有するため、ジオメトリは同一だが
     // レイヤごとに個別の Feature を出力してマニフェストと対応を取る。
+    // 標高のレイヤーは円ではなくルート沿いの帯なので、ルートの中心線（MultiLineString）と
+    // 片側の幅（buffer_m）で表す。こちらもレイヤーごとに1つずつ出す。ルートが無ければ出さない。
     generateTileBuffersGeoJSON() {
         const points = this.getEffectivePoints();
         const features = [];
@@ -456,18 +656,40 @@ export class DownloadAreaManager {
                 }
             });
         }
-        return {
-            type: 'FeatureCollection',
-            metadata: {
-                version: this.todayVersionString(),
-                z14_layer: { buffer_m_max: this.bufferR17, max_zoom: DA.Z14, min_zoom: DA.Z14 },
-                z15_layer: { buffer_m_max: this.bufferR17, max_zoom: DA.Z15, min_zoom: DA.Z15 },
-                z16_layer: { buffer_m_max: this.bufferR17, max_zoom: DA.Z16, min_zoom: DA.Z16 },
-                z17_layer: { buffer_m_max: this.bufferR17, max_zoom: DA.Z17_MAX_ZOOM, min_zoom: DA.Z17_MIN_ZOOM },
-                z18_layer: { buffer_m_max: this.bufferR18, max_zoom: DA.Z18_MAX_ZOOM, min_zoom: DA.Z18_MIN_ZOOM }
-            },
-            features
+
+        const metadata = {
+            version: this.todayVersionString(),
+            z14_layer: { buffer_m_max: this.bufferR17, max_zoom: DA.Z14, min_zoom: DA.Z14 },
+            z15_layer: { buffer_m_max: this.bufferR17, max_zoom: DA.Z15, min_zoom: DA.Z15 },
+            z16_layer: { buffer_m_max: this.bufferR17, max_zoom: DA.Z16, min_zoom: DA.Z16 },
+            z17_layer: { buffer_m_max: this.bufferR17, max_zoom: DA.Z17_MAX_ZOOM, min_zoom: DA.Z17_MIN_ZOOM },
+            z18_layer: { buffer_m_max: this.bufferR18, max_zoom: DA.Z18_MAX_ZOOM, min_zoom: DA.Z18_MIN_ZOOM }
         };
+
+        if (this.hasRoute()) {
+            const round5 = (v) => Math.round(v * 1e5) / 1e5;
+            const routeLines = this.routeLines
+                .map(coords => coords
+                    .filter(c => Number.isFinite(c[0]) && Number.isFinite(c[1]))
+                    .map(c => [round5(c[0]), round5(c[1])]))
+                .filter(coords => coords.length >= 2);
+            for (const id of DEM.ORDER) {
+                const def = DEM.LAYERS[id];
+                metadata[`${id}_layer`] = {
+                    tileset: def.tileset,
+                    buffer_m_max: this.demRouteBufferM,
+                    max_zoom: def.z,
+                    min_zoom: def.z
+                };
+                features.push({
+                    type: 'Feature',
+                    properties: { layer: def.key, buffer_m: this.demRouteBufferM },
+                    geometry: { type: 'MultiLineString', coordinates: routeLines }
+                });
+            }
+        }
+
+        return { type: 'FeatureCollection', metadata, features };
     }
 
     // 緯度経度→XYZタイル座標
@@ -503,12 +725,14 @@ export class DownloadAreaManager {
     }
 
     // 円とタイルbboxの交差判定（最近接点クランプ + カバー率閾値）
-    circleIntersectsTile(lat, lon, radiusM, bbox) {
+    // useCoverage=false のときはカバー率の足切りをせず、触れたら採用する（ルート沿いの標高タイル用）。
+    circleIntersectsTile(lat, lon, radiusM, bbox, useCoverage = true) {
         // 1次フィルタ: 円とタイルbboxが触れるか
         const clampedLat = Math.max(bbox.latS, Math.min(lat, bbox.latN));
         const clampedLon = Math.max(bbox.lonW, Math.min(lon, bbox.lonE));
         const minDist = this.haversineM(lat, lon, clampedLat, clampedLon);
         if (minDist > radiusM) return false;
+        if (!useCoverage) return true;
 
         // 閾値が0以下なら従来通り「触れたら採用」
         const threshold = DA.COVERAGE_THRESHOLD;
@@ -551,7 +775,8 @@ export class DownloadAreaManager {
     }
 
     // 1点について該当タイルを列挙
-    tilesForPoint(lat, lon, radiusM, z) {
+    // useCoverage=false のときはカバー率の足切りをしない（circleIntersectsTile を参照）。
+    tilesForPoint(lat, lon, radiusM, z, useCoverage = true) {
         const latRad = lat * Math.PI / 180;
         const dLat = (radiusM / DA.EARTH_RADIUS_M) * 180 / Math.PI;
         const dLon = (radiusM / (DA.EARTH_RADIUS_M * Math.cos(latRad))) * 180 / Math.PI;
@@ -565,7 +790,7 @@ export class DownloadAreaManager {
         for (let x = x1; x <= x2; x++) {
             for (let y = y1; y <= y2; y++) {
                 const bbox = this.tileToBBox(x, y, z);
-                if (this.circleIntersectsTile(lat, lon, radiusM, bbox)) {
+                if (this.circleIntersectsTile(lat, lon, radiusM, bbox, useCoverage)) {
                     tiles.push([x, y]);
                 }
             }
@@ -578,6 +803,11 @@ export class DownloadAreaManager {
     // version は入れない。公開バージョンは MapPublisher の画面で指定するもので、
     // ここに書いても公開結果には反映されない（公開API 契約 3.0 §4）。
     // 同じ名前の値を2箇所で持つと、どちらが効くのか分からなくなる。
+    //
+    // 各レイヤーに tileset（地理院タイルのパス名）を書き、地図タイル（std）と標高タイル
+    // （dem_png / dem5a_png / dem1a_png）を見分けられるようにする。利用側は
+    // https://cyberjapandata.gsi.go.jp/xyz/{tileset}/{z}/{x}/{y}.png でURLを組み立てる。
+    // 標高のレイヤーはルートが読み込まれているときだけ出す。
     generateTileManifest() {
         const points = this.getEffectivePoints();
         const z14Set = new Set();
@@ -605,53 +835,55 @@ export class DownloadAreaManager {
             }
         }
 
-        // ルートGeoJSON由来の中間点: z=17/z=18 共に点を含むタイル1枚のみ加算
-        for (const w of this.routeWaypoints) {
-            const [x17, y17] = this.lonLatToTile(w.lng, w.lat, DA.Z17);
-            z17Set.add(`${x17},${y17}`);
-            const [x18, y18] = this.lonLatToTile(w.lng, w.lat, DA.Z18);
-            z18Set.add(`${x18},${y18}`);
+        // ルートGeoJSON由来の中間点: 点を含むタイル1枚のみ加算
+        const layerSets = [
+            [DA.Z14, z14Set],
+            [DA.Z15, z15Set],
+            [DA.Z16, z16Set],
+            [DA.Z17, z17Set],
+            [DA.Z18, z18Set]
+        ];
+        for (const [z, tileSet] of layerSets) {
+            for (const [x, y] of this.routeTilesForZoom(z)) {
+                tileSet.add(`${x},${y}`);
+            }
         }
 
         const tilesFromSet = (s) => Array.from(s)
             .map(k => k.split(',').map(Number))
             .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+        const mapLayer = (z, bufferM, tileSet) => ({
+            tileset: DA.MAP_TILESET,
+            z,
+            buffer_m_max: bufferM,
+            tile_count: tileSet.size,
+            tiles: tilesFromSet(tileSet)
+        });
 
-        return {
-            source: DA.MANIFEST_SOURCE,
-            layers: {
-                [DA.LAYER_KEY_Z14]: {
-                    z: DA.Z14,
-                    buffer_m_max: this.bufferR17,
-                    tile_count: z14Set.size,
-                    tiles: tilesFromSet(z14Set)
-                },
-                [DA.LAYER_KEY_Z15]: {
-                    z: DA.Z15,
-                    buffer_m_max: this.bufferR17,
-                    tile_count: z15Set.size,
-                    tiles: tilesFromSet(z15Set)
-                },
-                [DA.LAYER_KEY_Z16]: {
-                    z: DA.Z16,
-                    buffer_m_max: this.bufferR17,
-                    tile_count: z16Set.size,
-                    tiles: tilesFromSet(z16Set)
-                },
-                [DA.LAYER_KEY_Z17]: {
-                    z: DA.Z17,
-                    buffer_m_max: this.bufferR17,
-                    tile_count: z17Set.size,
-                    tiles: tilesFromSet(z17Set)
-                },
-                [DA.LAYER_KEY_Z18]: {
-                    z: DA.Z18,
-                    buffer_m_max: this.bufferR18,
-                    tile_count: z18Set.size,
-                    tiles: tilesFromSet(z18Set)
-                }
-            }
+        const layers = {
+            [DA.LAYER_KEY_Z14]: mapLayer(DA.Z14, this.bufferR17, z14Set),
+            [DA.LAYER_KEY_Z15]: mapLayer(DA.Z15, this.bufferR17, z15Set),
+            [DA.LAYER_KEY_Z16]: mapLayer(DA.Z16, this.bufferR17, z16Set),
+            [DA.LAYER_KEY_Z17]: mapLayer(DA.Z17, this.bufferR17, z17Set),
+            [DA.LAYER_KEY_Z18]: mapLayer(DA.Z18, this.bufferR18, z18Set)
         };
+
+        if (this.hasRoute()) {
+            const demTiles = this.collectDemTiles();
+            for (const id of DEM.ORDER) {
+                const def = DEM.LAYERS[id];
+                const keys = new Set(demTiles[id].keys());
+                layers[def.key] = {
+                    tileset: def.tileset,
+                    z: def.z,
+                    buffer_m_max: this.demRouteBufferM,
+                    tile_count: keys.size,
+                    tiles: tilesFromSet(keys)
+                };
+            }
+        }
+
+        return { source: DA.MANIFEST_SOURCE, layers };
     }
 
     // 2つのファイルを、利用者が選んだフォルダへ出力する
@@ -686,7 +918,13 @@ export class DownloadAreaManager {
             z15Count: manifest.layers[DA.LAYER_KEY_Z15].tile_count,
             z16Count: manifest.layers[DA.LAYER_KEY_Z16].tile_count,
             z17Count: manifest.layers[DA.LAYER_KEY_Z17].tile_count,
-            z18Count: manifest.layers[DA.LAYER_KEY_Z18].tile_count
+            z18Count: manifest.layers[DA.LAYER_KEY_Z18].tile_count,
+            // 標高タイルの枚数 [{ label, count }]（ルートが無ければ空）
+            demCounts: DEM.ORDER
+                .map(id => DEM.LAYERS[id])
+                .filter(def => manifest.layers[def.key])
+                .map(def => ({ label: def.label, count: manifest.layers[def.key].tile_count })),
+            demRouteBufferM: this.demRouteBufferM
         };
     }
 }

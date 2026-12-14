@@ -4,6 +4,7 @@ import { DEFAULTS, MODES, SPOT_CATEGORIES } from './constants.js';
 import { showMessage } from './message.js';
 import { updateStats } from './stats.js';
 import { normalizeId } from './routeEditor.js';
+import { popupHtml } from './popup.js';
 
 // スポット編集の状態管理
 export let allSpots = [];
@@ -20,17 +21,13 @@ let duplicateExtractRectangle = null; // ドラッグ中/直近の長方形レ�
 const duplicateMarkedSpots = new Set(); // アクア色に変えたマーカー(featureを保持)
 const duplicateClickHandlerMap = new Map(); // feature -> 削除用clickハンドラ
 
-// スポット名をポップアップ用のHTMLに変換する
-// 改行(\n)は <br> に変換して2行以上で表示する。CSSの white-space: pre-line は
-// Leafletのポップアップ幅計算（一時的に nowrap にして1行幅を測る処理）を無効にし、
-// 改行の無い名称まで数文字ごとに折り返されてしまうため使わない
-export function toSpotNameHtml(name) {
-    const text = typeof name === 'string' ? name : '';
-    return text
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/\r?\n/g, '<br>');
+// スポットのマーカーにポップアップ（名称・英語名）を付ける。
+// 内容は開くたびに feature から作るため、名称・英語名を変更すると次に開いたときに反映される
+export function bindSpotPopup(marker, feature) {
+    marker.bindPopup(() => {
+        const props = feature.properties || {};
+        return popupHtml([props.name || 'スポット', props.englishName], '(Spot)');
+    });
 }
 
 // 状態変更用のセッター関数
@@ -113,6 +110,31 @@ export function updateSpotDropdown() {
     }
 }
 
+// スポットの入力欄（選択スポット・英語名・スポット区分）を空にする
+export function clearSpotInputs() {
+    ['selectedSpotName', 'spotEnglishName', 'spotCategory'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+}
+
+// スポットの英語名（englishName）を設定する。空文字はプロパティごと削除する。
+// 出力ファイルで名称と並ぶよう、englishName は name の直後に置く
+export function setSpotEnglishName(feature, value) {
+    if (!feature) return;
+    if (!feature.properties) feature.properties = {};
+    const props = feature.properties;
+
+    // properties オブジェクト自体は差し替えず、キーの並びだけを組み直す
+    const entries = Object.entries(props).filter(([key]) => key !== 'englishName');
+    Object.keys(props).forEach(key => delete props[key]);
+    entries.forEach(([key, val]) => {
+        props[key] = val;
+        if (key === 'name' && value) props.englishName = value;
+    });
+    if (value && !('englishName' in props)) props.englishName = value;
+}
+
 // スポット選択時の処理
 export function highlightSpot(spotIndex, spotMarkerMap) {
     const previousSpotMarker = selectedSpotMarker;
@@ -124,8 +146,7 @@ export function highlightSpot(spotIndex, spotMarkerMap) {
         }
         setSelectedSpotFeature(null);
         setSelectedSpotMarker(null);
-        document.getElementById('selectedSpotName').value = '';
-        document.getElementById('spotCategory').value = '';
+        clearSpotInputs();
         return;
     }
 
@@ -151,6 +172,10 @@ export function highlightSpot(spotIndex, spotMarkerMap) {
     // テキストボックスは改行を保持できないため、改行はスペースに変換して表示する
     // （元の名称は feature 側にそのまま残す）
     document.getElementById('selectedSpotName').value = normalizeId(spot.name);
+
+    // 英語名を表示（名称と同じく改行はスペースに変換）
+    const englishName = spot.feature.properties && spot.feature.properties.englishName;
+    document.getElementById('spotEnglishName').value = normalizeId(englishName);
 
     // スポット区分を表示
     const category = spot.feature.properties && spot.feature.properties.category;
@@ -272,7 +297,7 @@ export function addSpotToMap(latlng, loadedData, spotMarkerMap, geoJsonLayer) {
     // 既定はドラッグ無効（追加・移動モードでのみ有効化する）
     if (marker.dragging) marker.dragging.disable();
 
-    marker.bindPopup(`${toSpotNameHtml(newSpotName)}<br>(Spot)`);
+    bindSpotPopup(marker, newSpotFeature);
 
     marker.on('click', function(e) {
         // 重複スポット抽出モード中はドロップダウン選択を行わない
@@ -460,10 +485,7 @@ function removeDuplicateSpot(feature, marker, map, spotMarkerMap, getLoadedData,
     if (selectedSpotFeature === feature) {
         setSelectedSpotFeature(null);
         setSelectedSpotMarker(null);
-        const nameInput = document.getElementById('selectedSpotName');
-        if (nameInput) nameInput.value = '';
-        const categorySelect = document.getElementById('spotCategory');
-        if (categorySelect) categorySelect.value = '';
+        clearSpotInputs();
         const spotSelect = document.getElementById('spotSelect');
         if (spotSelect) spotSelect.value = '';
     }

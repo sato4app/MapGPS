@@ -6,6 +6,9 @@ export const CONFIG = {
 
     // 国土地理院タイル設定
     GSI_TILE_URL: 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png',
+    // タイルの種類（{tileset}）ごとのURL。実測の HEAD リクエストに使う。
+    // {tileset} には std（標準地図）や dem5a_png（標高）など、地理院タイルのパス名が入る。
+    GSI_TILESET_URL: 'https://cyberjapandata.gsi.go.jp/xyz/{tileset}/{z}/{x}/{y}.png',
     GSI_ATTRIBUTION: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
 
     // ポイントマーカー設定
@@ -84,6 +87,10 @@ export const CONFIG = {
         BUFFER_R18_MAX: 240,
         BUFFER_R18_STEP: 40,
 
+        // ルートGeoJSON由来の中間点を加算するズームレベル。
+        // 円バッファは作らず、各ズームで「点を含むタイル1枚」のみを対象にする。
+        ROUTE_WAYPOINT_ZOOM_LEVELS: [14, 15, 16, 17, 18],
+
         // 円ポリゴン近似の頂点数（GeoJSON出力用）
         CIRCLE_VERTICES: 64,
 
@@ -92,6 +99,8 @@ export const CONFIG = {
 
         // GeoJSON / Manifest メタデータ
         MANIFEST_SOURCE: 'download-area-edited',
+        // 地図タイル（z14〜z18 のレイヤー）の種類。マニフェストの各レイヤーに tileset として書く
+        MAP_TILESET: 'std',
         LAYER_KEY_Z14: 'z14_default',
         LAYER_KEY_Z15: 'z15_default',
         LAYER_KEY_Z16: 'z16_default',
@@ -115,7 +124,33 @@ export const CONFIG = {
         // バッファ面積がタイル面積×閾値より小さい場合（低ズーム）は閾値を適用せず、
         // 従来通り「少しでも交差するタイル」を採用する。
         COVERAGE_THRESHOLD: 0.05,        // 5%
-        COVERAGE_SAMPLE_GRID: 10         // 10×10 = 100 サンプル/タイル
+        COVERAGE_SAMPLE_GRID: 10,        // 10×10 = 100 サンプル/タイル
+
+        // 標高タイル（minoh-hiking の3D表示用）
+        // 範囲は読み込んだルート（GeoJSON）沿いだけ。ポイントの円バッファは使わない。
+        // ルートから片側 ROUTE_BUFFER_M 以内に掛かるタイルを対象にする。
+        DEM: {
+            // ルートからの片側の幅(m)。スライドバーの範囲・刻み・既定値
+            ROUTE_BUFFER_M: 100,
+            ROUTE_BUFFER_MIN: 0,
+            ROUTE_BUFFER_MAX: 300,
+            ROUTE_BUFFER_STEP: 50,
+            // ルートを細分化する間隔(m)。頂点の間隔が広くても、線が通るタイルを取りこぼさないため。
+            // 一番細かい z17 のタイル（1辺 約250m）より十分に短くする
+            ROUTE_SAMPLE_STEP_M: 20,
+            // レイヤー定義。キーは画面（統計表・図示の選択肢）と内部で使う識別子。
+            // - 5m と 10m は標準。5m の無い所を 10m で補うため、10m は 5m の親タイルをそのまま取る
+            // - 1m は任意（minoh-hiking で利用者が選んだときだけダウンロードする）
+            // avgKB はサイズ推定用の1枚あたりの平均。箕面大滝周辺の実測（2026-12、各4枚）。
+            // 標高タイルは地図タイルより1枚が重い（地図 z17 は 10〜23KB）
+            LAYERS: {
+                dem10: { key: 'dem10_z14_default', tileset: 'dem_png',   z: 14, label: '10m', avgKB: 100 },
+                dem5:  { key: 'dem5_z15_default',  tileset: 'dem5a_png', z: 15, label: '5m',  avgKB: 97 },
+                dem1:  { key: 'dem1_z17_optional', tileset: 'dem1a_png', z: 17, label: '1m',  avgKB: 80 }
+            },
+            // マニフェスト・統計表に並べる順（ズームの昇順）
+            ORDER: ['dem10', 'dem5', 'dem1']
+        }
     },
 
     // タイルグリッド表示スタイル（ズームレベル別の対象タイル矩形）
@@ -130,6 +165,8 @@ export const CONFIG = {
         10: '#7f1d1d', 11: '#b91c1c', 12: '#ea580c', 13: '#d97706',
         14: '#65a30d', 15: '#16a34a', 16: '#0d9488', 17: '#1d4ed8', 18: '#6d28d9'
     },
+    // 標高タイルの矩形の色（茶）。地図タイルの色と見分けられるようにする
+    DEM_GRID_COLOR: '#92400e',
 
     // 円バッファ表示スタイル
     BUFFER_CIRCLE_Z17_STYLE: {
@@ -169,6 +206,9 @@ export const CONFIG = {
         EXCEL_ROWS_LIMITED: '読み込み行数が上限に達しました。最初の{rows}行のみ処理されました。',
         DUPLICATE_POINT_WARNING: '既存のポイント {id} と同じ場所には追加できません',
         DOWNLOAD_AREA_EMPTY: '出力対象のポイントがありません',
+        DEM_NO_ROUTE_CONFIRM: 'ルートが読み込まれていないため、標高タイルは出力されません。\n' +
+            'このファイルを公開すると、配信中の標高タイルの一覧も消えます。\n' +
+            'このまま出力しますか？',
         DOWNLOAD_AREA_EXPORT_ERROR: 'ファイル出力中にエラーが発生しました'
     }
 };

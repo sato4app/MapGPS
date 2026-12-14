@@ -62,6 +62,11 @@ h1 {
     flex: 1;
 }
 
+/* 1枚だけの行でも、2枚並びの行と同じ列幅にする */
+.app-row .app-card-half {
+    max-width: calc((100% - 20px) / 2);
+}
+
 /* アプリケーションカード */
 .app-card {
     background: #f8f9fa;
@@ -157,6 +162,10 @@ h1 {
     .app-row {
         flex-direction: column;
         gap: 15px;
+    }
+
+    .app-row .app-card-half {
+        max-width: none;
     }
 
     .app-card {

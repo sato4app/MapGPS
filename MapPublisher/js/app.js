@@ -56,40 +56,67 @@ function updateClosureSummary() {
     note.textContent = normalized > 0 ? `区分未設定 ${normalized}件を通行止めとして扱います` : '';
 }
 
-// ズームレベルの選択候補は読み込んだファイルの内容で決まる（z14〜z18 を想定）。
+// 表示する範囲の選択候補は、読み込んだファイルに含まれる「種類＋z」で決まる。
+// 地図と標高を optgroup に分け、レイヤーの無い区分のグループは出さない。
 // 読み込み・消去・公開中データへの復元のたびに作り直す。
-function updateTileZoomOptions() {
-    const select = document.getElementById('tileZoomSelect');
-    const levels = TileData.getZoomLevels();
-    const selected = TileData.getZoom();
+function updateTileTargetOptions() {
+    const select = document.getElementById('tileTargetSelect');
+    const targets = TileData.getTargets();
+    const selected = TileData.getTarget();
 
     select.innerHTML = '';
-    levels.forEach(level => {
-        const option = document.createElement('option');
-        option.value = String(level.z);
-        option.textContent = `z${level.z}`;
-        option.selected = level.z === selected;
-        select.appendChild(option);
+    TileData.getLayerGroups().forEach(group => {
+        const members = targets.filter(t => t.group === group.group);
+        if (members.length === 0) return;
+
+        const optgroup = document.createElement('optgroup');
+        optgroup.label = group.label;
+        members.forEach(target => {
+            const option = document.createElement('option');
+            option.value = target.id;
+            option.textContent = target.label;
+            option.selected = target.id === selected;
+            optgroup.appendChild(option);
+        });
+        select.appendChild(optgroup);
     });
 
     // 未読み込みのときは選ぶものがない
-    select.disabled = levels.length === 0;
+    select.disabled = targets.length === 0;
 }
 
-// タイル一覧はレイヤー別の枚数を出す。合計だけでは、レイヤーが1つ欠けた
-// マニフェストや別範囲のファイルとの取り違えに気づけないため。
+// 区分1行分の枚数表示。レイヤーが無い区分は「なし」と出す
+function formatTileGroup(group) {
+    if (group.layers.length === 0) return `${group.label}: なし`;
+    const parts = group.layers.map(l => `${l.key} ${l.count}`);
+    return `${group.label}: ${parts.join(' / ')}（計 ${group.total}枚）`;
+}
+
+// タイル一覧はレイヤー別の枚数を、地図と標高に分けて出す。合計だけでは、
+// レイヤーが1つ欠けたマニフェストや別範囲のファイルとの取り違えに気づけないため。
+//
+// 標高のレイヤーが無いファイルでも「標高: なし」の行を必ず出す。DownloadArea で
+// ルートを読み込まずに出力したファイルには標高のレイヤーが無く、公開すると
+// 配信中の標高タイルの一覧が消える。それに公開前に気づけるようにする。
+// 「その他」（知らない種類）はレイヤーがあるときだけ出す。
 function updateTileSummary() {
     const summary = document.getElementById('tileCounts');
 
-    updateTileZoomOptions();
+    updateTileTargetOptions();
 
     if (!TileData.isLoaded()) {
         summary.textContent = '未読み込み';
         return;
     }
 
-    const parts = TileData.getLayerCounts().map(l => `${l.key} ${l.count}`);
-    summary.textContent = `${parts.join(' / ')}（計 ${TileData.getTotal()}枚）`;
+    const lines = TileData.getLayerGroups()
+        .filter(group => group.group !== 'other' || group.layers.length > 0)
+        .map(group => {
+            const line = document.createElement('div');
+            line.textContent = formatTileGroup(group);
+            return line;
+        });
+    summary.replaceChildren(...lines);
 }
 
 // 公開に失敗して公開中のデータへ戻したときなど、読み込み済みデータが
@@ -139,9 +166,9 @@ document.getElementById('tileVisible').addEventListener('change', function () {
     TileData.setVisible(this.checked);
 });
 
-// 描けるのは1レベル分のみ。選び直したらそのレベルの領域へ描き替える
-document.getElementById('tileZoomSelect').addEventListener('change', function () {
-    TileData.setZoom(Number(this.value));
+// 描けるのは「種類＋z」の1つ分のみ。選び直したらその範囲へ描き替える
+document.getElementById('tileTargetSelect').addEventListener('change', function () {
+    TileData.setTarget(this.value);
 });
 
 document.getElementById('clearMapDataBtn').addEventListener('click', function () {

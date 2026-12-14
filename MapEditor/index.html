@@ -90,6 +90,13 @@
                 <div class="io-row">
                     <button id="exportBtn">ファイル(GeoJSON)への出力</button>
                 </div>
+                <div class="io-row">
+                    <label for="routeSpotExcelInput" class="file-input-label" id="loadRouteSpotBtn">ルート・スポット(Excel)の読み込み</label>
+                    <input type="file" id="routeSpotExcelInput" accept=".xlsx" style="display: none;" />
+                </div>
+                <div class="io-row">
+                    <button id="exportRouteSpotBtn">ルート・スポット(Excel)の出力</button>
+                </div>
             </div>
         </div>
 
@@ -115,6 +122,16 @@
             </div>
 
             <div class="route-buttons">
+                <div class="route-names">
+                    <div class="route-name">
+                        <label class="route-label" for="routeName">名称</label>
+                        <input type="text" class="route-name-input" id="routeName" disabled>
+                    </div>
+                    <div class="route-name">
+                        <label class="route-label" for="routeEnglishName">英語名</label>
+                        <input type="text" class="route-name-input" id="routeEnglishName" disabled>
+                    </div>
+                </div>
                 <div class="route-button-row">
                     <span class="route-label">中間点</span>
                     <button class="route-btn" id="addMoveRouteBtn">追加・移動</button>
@@ -124,6 +141,18 @@
                     <span class="route-label">ルート</span>
                     <button class="route-btn route-btn-clear" id="clearRouteBtn">クリア</button>
                 </div>
+            </div>
+
+            <!-- ルートの置き換え: 測り直したルートの GeoJSON を比較用に読み込み、候補を選んで中間点を置き換える -->
+            <div class="route-compare">
+                <div class="route-button-row">
+                    <span class="route-label">比較用</span>
+                    <label for="routeCompareInput" class="route-btn" id="loadRouteCompareBtn">読み込み</label>
+                    <input type="file" id="routeCompareInput" accept=".geojson,.json" multiple style="display: none;" />
+                    <button class="route-btn" id="clearRouteCompareBtn">消去</button>
+                </div>
+                <div class="route-compare-files" id="routeCompareFiles"></div>
+                <div class="route-compare-candidates" id="routeCompareCandidates" style="display: none;"></div>
             </div>
         </div>
 
@@ -145,6 +174,11 @@
             <div class="spot-name">
                 <span class="spot-label">選択スポット</span>
                 <input type="text" class="spot-name-input" id="selectedSpotName">
+            </div>
+
+            <div class="spot-name">
+                <span class="spot-label">英語名</span>
+                <input type="text" class="spot-name-input" id="spotEnglishName">
             </div>
 
             <div class="spot-category">
@@ -323,6 +357,27 @@
             </div>
         </div>
     </div>
+
+    <!-- 登録地点0件（全解除用）の出力確認。初期フォーカスはキャンセルに置く -->
+    <dialog id="closureEmptyExportDialog" class="modal-box modal-dialog" aria-labelledby="closureEmptyExportTitle">
+        <form method="dialog">
+            <div class="modal-title" id="closureEmptyExportTitle">登録地点が0件です</div>
+            <p class="modal-text">
+                全解除用のファイルを出力します。<br>
+                MapPublisher で公開すると、<strong>公開中の通行止め・通行困難地点がすべて消えます。</strong>
+            </p>
+            <p class="modal-text">
+                一部だけを解除する場合はキャンセルし、前回のファイルを読み込んでから、解除する地点を削除してください。
+            </p>
+            <p class="modal-text">
+                保存時にファイル名の先頭「Closure-」は変えないでください（MapPublisher で読み込めなくなります）。
+            </p>
+            <div class="modal-actions">
+                <button class="modal-btn modal-btn-danger" value="export">0件で出力</button>
+                <button class="modal-btn" value="cancel" autofocus>キャンセル</button>
+            </div>
+        </form>
+    </dialog>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>

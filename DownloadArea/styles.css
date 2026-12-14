@@ -50,6 +50,9 @@ body {
     z-index: 1000;
     backdrop-filter: blur(10px);
     border: 1px solid rgba(0, 0, 0, 0.1);
+    /* 標高タイルの欄を足して縦に長くなったため、画面に収まらないときはパネル内をスクロールする */
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
 }
 
 /* エディターパネル */
@@ -304,11 +307,41 @@ body {
     background-color: #ffffff;
 }
 
-/* ズーム別タイルグリッド表示の選択 */
+/* 地図タイル／標高タイルの欄。それぞれ「範囲の指定（スライドバー）→ サイズ（統計表）」の順に並べる */
+.tile-section {
+    margin-top: 16px;
+}
+
+.tile-section-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #2c3e50;
+    margin-bottom: 6px;
+    padding-left: 6px;
+    border-left: 4px solid #3498db;
+}
+
+/* 標高タイルの欄は、標高タイルの図示と同じ茶（config.js の DEM_GRID_COLOR）で見分ける */
+.dem-section .tile-section-title {
+    border-left-color: #92400e;
+}
+
+/* 欄の中ではスライドバーの枠と統計表の枠を詰めて並べる */
+.tile-section .buffer-radius-control {
+    margin-top: 0;
+    margin-bottom: 6px;
+}
+
+.tile-section .tile-stats-container {
+    margin-top: 0;
+}
+
+/* 対象タイルの図示の選択（地図タイル・標高タイルの欄の下） */
 .tile-grid-control {
     display: flex;
     align-items: center;
     gap: 8px;
+    margin-top: 16px;
     margin-bottom: 12px;
 }
 
@@ -461,7 +494,6 @@ body {
     color: #2c3e50;
     font-weight: 600;
 }
-
 /* ポイント情報コンテナ */
 .point-info-container {
     margin-top: 20px;

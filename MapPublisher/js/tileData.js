@@ -1,4 +1,4 @@
-// 地図タイルのダウンロード領域（tiles）の保持・表示・件数
+// 地図・標高タイルのダウンロード領域（tiles）の保持・表示・件数
 //
 // DownloadArea が出力した tile_manifest.json を読み込み、そのまま公開する。
 // 公開スキーマの正本は minoh-hiking `docs/publish-api-202608.md` §3.6。
@@ -6,16 +6,22 @@
 // タイル一覧は地点でもルートでもないものの、「どの範囲を配信するのか」は
 // 地図に重ねないと確かめられず、取り違えにも気づけないため。
 //
-// 範囲はズームレベルごとに違う（詳細なレベルほど狭いことが多い）。
-// 一度に描けるのは1レベル分で、どれを描くかは画面の選択に従う。
+// レイヤーには地図タイル（std）と標高タイル（dem_png 等）がある（layers.*.tileset。契約 3.3）。
+// 範囲は種類とズームレベルごとに違う。地図は「ポイントの円＋ルートの中間点」、
+// 標高は「ルートからの距離」で決まるため、同じ z でもまとめて描くと地図の範囲を確かめられない。
+// そこで表示する対象は「種類＋z」で分け、一度に描けるのは1つ分とする。
+// どれを描くかは画面の選択に従う。
 
-import { TILE_AREA_STYLE, TILE_DEFAULT_ZOOM } from './constants.js';
+import {
+    TILE_AREA_STYLE, DEM_AREA_STYLE, TILE_DEFAULT_ZOOM,
+    MAP_TILESET, DEM_TILESET_LABELS, TILE_GROUP_LABELS
+} from './constants.js';
 
 const state = {
     map: null,
     layer: null,
     manifest: null,  // 読み込んだ tile_manifest.json（そのまま保持する）
-    zoom: null       // 地図に描くズームレベル（未読み込みのときは null）
+    target: null     // 地図に描く対象の id（`${tileset}:${z}`。未読み込みのときは null）
 };
 
 export function init(map) {
@@ -43,16 +49,21 @@ export function findFormatProblem(json) {
 // ===== 件数 =====
 // 読み込んだデータと公開中のデータの双方に当てるため、state ではなく引数から数える。
 
+function hasLayers(manifest) {
+    return Boolean(manifest && manifest.layers && typeof manifest.layers === 'object');
+}
+
 // レイヤー1つ分のタイル枚数。tiles が配列でなければ 0 として数える
 // （不正な中身の判定はサーバーの責務。ここでは表示のために数えるだけ）
 function layerTileCount(layer) {
     return layer && Array.isArray(layer.tiles) ? layer.tiles.length : 0;
 }
 
-// レイヤーごとの枚数を、マニフェストに現れる順で返す。
+// レイヤーごとの枚数を、マニフェストに現れる順で返す。種類（地図・標高）は区別しない
+// （公開の確認・出力ファイル名・API の件数と数え方を揃えるため）。
 // レイヤーキーは表示にもそのまま使う（サーバーも命名を検証しない。constants.js を参照）
 export function layerCountsOf(manifest) {
-    if (!manifest || !manifest.layers || typeof manifest.layers !== 'object') return [];
+    if (!hasLayers(manifest)) return [];
     return Object.entries(manifest.layers)
         .map(([key, layer]) => ({ key, count: layerTileCount(layer) }));
 }
@@ -62,47 +73,122 @@ export function countTilesOf(manifest) {
     return layerCountsOf(manifest).reduce((sum, l) => sum + l.count, 0);
 }
 
-// ===== ズームレベル =====
+// ===== 種類（地図・標高） =====
+
+// レイヤーのタイルの種類。無いとき（2026-12 より前の出力）は地図（std）とみなす。
+// 値の検査はしない（公開API の責務。契約 §11）
+function tilesetOf(layer) {
+    return layer && typeof layer.tileset === 'string' ? layer.tileset : MAP_TILESET;
+}
+
+// 種類の区分。知らない種類は「その他」として名前のまま扱う
+function groupOf(tileset) {
+    if (tileset === MAP_TILESET) return 'map';
+    if (Object.hasOwn(DEM_TILESET_LABELS, tileset)) return 'dem';
+    return 'other';
+}
+
+// 区分ごとのレイヤー別枚数（画面の枚数表示に使う）。区分は TILE_GROUP_LABELS の順で、
+// レイヤーの無い区分も含めて返す（「標高: なし」を出すため）。
+// レイヤーはマニフェストに現れる順。数え方は layerCountsOf と同じ。
+export function layerGroupsOf(manifest) {
+    const groups = new Map(Object.keys(TILE_GROUP_LABELS).map(group => [group, []]));
+
+    if (hasLayers(manifest)) {
+        Object.entries(manifest.layers).forEach(([key, layer]) => {
+            groups.get(groupOf(tilesetOf(layer))).push({ key, count: layerTileCount(layer) });
+        });
+    }
+
+    return [...groups.entries()].map(([group, layers]) => ({
+        group,
+        label: TILE_GROUP_LABELS[group],
+        layers,
+        total: layers.reduce((sum, l) => sum + l.count, 0)
+    }));
+}
+
+// 標高タイルが1枚以上あるか。公開すると配信中の標高タイルの一覧が消えることを
+// 確認ダイアログで知らせるために使う（publish.js を参照）
+export function hasDemTiles(manifest) {
+    return layerGroupsOf(manifest).some(g => g.group === 'dem' && g.total > 0);
+}
+
+// ===== 表示する対象（種類＋ズームレベル） =====
 
 // レイヤーのズームレベル。z が数値ならそれを使い、無ければキー（z17_default 等）から拾う。
 // レイヤーキーは読み替えない決まりだが（契約 §5.1）、ここで読むのは
-// 表示するレベルを選ぶためだけで、件数表示や公開する中身には手を触れない。
+// 表示する対象を選ぶためだけで、件数表示や公開する中身には手を触れない。
 function zoomOf(key, layer) {
     if (layer && typeof layer.z === 'number' && Number.isFinite(layer.z)) return layer.z;
     const matched = /z(\d+)/.exec(key);
     return matched ? Number(matched[1]) : null;
 }
 
-// マニフェストに現れるズームレベルを、重複を除いて昇順で返す（z14〜z18 を想定）。
-// 同じ z のレイヤーが複数あれば（基本／詳細など）1つの選択肢にまとめ、枚数は合算する。
-export function zoomLevelsOf(manifest) {
-    const byZoom = new Map();
+// 選択欄に出す名前。地図は z だけ、標高は解像度を添える、知らない種類は名前のまま
+function targetLabel(tileset, z) {
+    switch (groupOf(tileset)) {
+        case 'map': return `z${z}`;
+        case 'dem': return `${DEM_TILESET_LABELS[tileset]} z${z}`;
+        default: return `${tileset} z${z}`;
+    }
+}
 
-    if (manifest && manifest.layers && typeof manifest.layers === 'object') {
+const GROUP_ORDER = Object.keys(TILE_GROUP_LABELS);
+const DEM_ORDER = Object.keys(DEM_TILESET_LABELS);
+
+// 並び順: 区分（地図 → 標高 → その他）→ z 昇順 → 種類（標高は解像度の粗い順、その他は名前順）
+function compareTargets(a, b) {
+    return GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group)
+        || a.z - b.z
+        || DEM_ORDER.indexOf(a.tileset) - DEM_ORDER.indexOf(b.tileset)
+        || a.tileset.localeCompare(b.tileset);
+}
+
+// マニフェストに現れる「種類＋z」を、重複を除いて並べて返す。
+// 同じ種類・同じ z のレイヤーが複数あれば（基本／詳細など）1つの選択肢にまとめ、枚数は合算する。
+// 種類が違えば同じ z でもまとめない（地図と標高では範囲の決め方が違うため）。
+export function displayTargetsOf(manifest) {
+    const byId = new Map();
+
+    if (hasLayers(manifest)) {
         Object.entries(manifest.layers).forEach(([key, layer]) => {
             const z = zoomOf(key, layer);
             if (z === null) return;
-            byZoom.set(z, (byZoom.get(z) || 0) + layerTileCount(layer));
+
+            const tileset = tilesetOf(layer);
+            const id = `${tileset}:${z}`;
+            const target = byId.get(id);
+            if (target) {
+                target.count += layerTileCount(layer);
+                return;
+            }
+            byId.set(id, {
+                id, tileset, z,
+                group: groupOf(tileset),
+                label: targetLabel(tileset, z),
+                count: layerTileCount(layer)
+            });
         });
     }
 
-    return [...byZoom.entries()]
-        .map(([z, count]) => ({ z, count }))
-        .sort((a, b) => a.z - b.z);
+    return [...byId.values()].sort(compareTargets);
 }
 
-// 既定のズームレベル。TILE_DEFAULT_ZOOM が無いファイルもありうるため、
+// 既定の対象は地図（std）の中から選ぶ。TILE_DEFAULT_ZOOM が無いファイルもありうるため、
 // そのときは最も近いレベル（同じ距離なら詳細な側）を選ぶ。
-function pickDefaultZoom(levels) {
-    if (levels.length === 0) return null;
+// 地図のレイヤーが無いファイルなら先頭（並び順で最初のもの）にする。
+function pickDefaultTarget(targets) {
+    const maps = targets.filter(t => t.group === 'map');
+    if (maps.length === 0) return targets.length > 0 ? targets[0].id : null;
 
-    return levels.reduce((best, level) => {
-        const distance = Math.abs(level.z - TILE_DEFAULT_ZOOM);
-        const bestDistance = Math.abs(best - TILE_DEFAULT_ZOOM);
-        if (distance < bestDistance) return level.z;
-        if (distance === bestDistance && level.z > best) return level.z;
+    return maps.reduce((best, target) => {
+        const distance = Math.abs(target.z - TILE_DEFAULT_ZOOM);
+        const bestDistance = Math.abs(best.z - TILE_DEFAULT_ZOOM);
+        if (distance < bestDistance) return target;
+        if (distance === bestDistance && target.z > best.z) return target;
         return best;
-    }, levels[0].z);
+    }).id;
 }
 
 // ===== 読み込み =====
@@ -113,9 +199,9 @@ export function load(json) {
     if (problem) throw new Error(problem);
 
     state.manifest = json;
-    // 選択候補はファイルごとに変わる。前のファイルで選んでいたレベルは引き継がず、
-    // 読み込むたびに既定へ戻す（無いレベルが選ばれたままになるのを防ぐ）
-    state.zoom = pickDefaultZoom(zoomLevelsOf(json));
+    // 選択候補はファイルごとに変わる。前のファイルで選んでいた対象は引き継がず、
+    // 読み込むたびに既定へ戻す（無い対象が選ばれたままになるのを防ぐ）
+    state.target = pickDefaultTarget(displayTargetsOf(json));
 
     redraw();
     return { total: getTotal(), layers: Object.keys(json.layers).length };
@@ -123,7 +209,7 @@ export function load(json) {
 
 export function clear() {
     state.manifest = null;
-    state.zoom = null;
+    state.target = null;
     redraw();
 }
 
@@ -139,12 +225,16 @@ export function getTotal() {
     return countTilesOf(state.manifest);
 }
 
-export function getZoomLevels() {
-    return zoomLevelsOf(state.manifest);
+export function getLayerGroups() {
+    return layerGroupsOf(state.manifest);
 }
 
-export function getZoom() {
-    return state.zoom;
+export function getTargets() {
+    return displayTargetsOf(state.manifest);
+}
+
+export function getTarget() {
+    return state.target;
 }
 
 // ===== 描画 =====
@@ -163,15 +253,15 @@ function cornerLatLng(x, y, z) {
     return { lat, lng };
 }
 
-// 指定したズームレベルのタイル座標を集める（同じ z のレイヤーは合わせる）。
+// 表示する対象（種類＋z）のタイル座標を集める。種類と z の両方が一致するレイヤーを合わせる。
 // 数値の組でないものは描けないので除き、重複は取り除く
 // （不正な中身の判定はサーバーの責務。ここでは描くために整えるだけ）。
-function tilesAtZoom(manifest, z) {
+function tilesOf(manifest, target) {
     const seen = new Set();
     const tiles = [];
 
     Object.entries(manifest.layers).forEach(([key, layer]) => {
-        if (zoomOf(key, layer) !== z) return;
+        if (tilesetOf(layer) !== target.tileset || zoomOf(key, layer) !== target.z) return;
         if (!layer || !Array.isArray(layer.tiles)) return;
 
         layer.tiles.forEach(tile => {
@@ -277,31 +367,38 @@ function redraw() {
         state.map.removeLayer(state.layer);
         state.layer = null;
     }
-    if (!state.manifest || state.zoom === null) return;
+    if (!state.manifest || state.target === null) return;
 
-    const tiles = tilesAtZoom(state.manifest, state.zoom);
+    const target = displayTargetsOf(state.manifest).find(t => t.id === state.target);
+    if (!target) return;
+
+    const tiles = tilesOf(state.manifest, target);
     if (tiles.length === 0) return;
+
+    // 地図は紫、標高（と知らない種類）は茶。同時には描かないが、
+    // 切り替えたときに「いま見ているのはどちらか」が色で分かるようにする
+    const style = target.tileset === MAP_TILESET ? TILE_AREA_STYLE : DEM_AREA_STYLE;
 
     const layer = L.layerGroup();
     // 領域は背景であり、確認する対象は地点とルート。
     // クリックを奪わないよう interactive: false にする
     const common = { pane: 'tileAreas', interactive: false };
 
-    fillRects(tiles, state.zoom).forEach(bounds => {
+    fillRects(tiles, target.z).forEach(bounds => {
         layer.addLayer(L.rectangle(bounds, {
             ...common,
             stroke: false,
-            fillColor: TILE_AREA_STYLE.fillColor,
-            fillOpacity: TILE_AREA_STYLE.fillOpacity
+            fillColor: style.fillColor,
+            fillOpacity: style.fillOpacity
         }));
     });
 
-    outlineLines(tiles, state.zoom).forEach(latlngs => {
+    outlineLines(tiles, target.z).forEach(latlngs => {
         layer.addLayer(L.polyline(latlngs, {
             ...common,
-            color: TILE_AREA_STYLE.color,
-            weight: TILE_AREA_STYLE.weight,
-            opacity: TILE_AREA_STYLE.opacity
+            color: style.color,
+            weight: style.weight,
+            opacity: style.opacity
         }));
     });
 
@@ -311,9 +408,9 @@ function redraw() {
     }
 }
 
-// 表示するズームレベルを変える（画面の選択に従う）
-export function setZoom(z) {
-    state.zoom = Number.isFinite(z) ? z : null;
+// 表示する対象を変える（画面の選択に従う。id は displayTargetsOf の id）
+export function setTarget(id) {
+    state.target = typeof id === 'string' && id !== '' ? id : null;
     redraw();
 }
 

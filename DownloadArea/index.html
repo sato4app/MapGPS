@@ -171,15 +171,19 @@
                     </button>
                     <button id="loadRouteBtn"
                             type="button"
-                            title="ルートのGeoJSONファイルを読み込み、中間点をz=17/z=18タイル対象に追加します"
+                            title="ルートのGeoJSONファイルを読み込み、中間点をz=14〜18のタイル対象に追加します"
                             class="import-button">
                         ルート読み込み(GeoJSON)
                     </button>
                 </div>
 
+                <!-- ===== 地図タイル：半径の指定 → サイズ ===== -->
+                <section class="tile-section" aria-labelledby="map-tile-title">
+                <h3 id="map-tile-title" class="tile-section-title">地図タイル</h3>
+
                 <!-- バッファ半径の設定（スライドバー） -->
                 <!-- min/max/step/value は config.js の値を app.js が起動時に設定する -->
-                <div class="buffer-radius-control" role="group" aria-label="バッファ半径の設定">
+                <div class="buffer-radius-control" role="group" aria-label="地図タイルのバッファ半径の設定">
                     <div class="buffer-radius-row">
                         <label for="bufferR17Slider">z=17 半径</label>
                         <input type="range" id="bufferR17Slider"
@@ -198,26 +202,8 @@
                     </div>
                 </div>
 
-                <!-- ズーム別タイルグリッド表示 -->
-                <div class="tile-grid-control" role="group" aria-label="ズーム別対象タイルの図示">
-                    <label for="tileGridZoomSelect">対象タイルを地図に図示</label>
-                    <select id="tileGridZoomSelect"
-                            title="選択したズームレベルでダウンロード対象となるタイルを地図上に矩形で図示します">
-                        <option value="">表示しない</option>
-                        <option value="10">z=10</option>
-                        <option value="11">z=11</option>
-                        <option value="12">z=12</option>
-                        <option value="13">z=13</option>
-                        <option value="14">z=14</option>
-                        <option value="15">z=15</option>
-                        <option value="16">z=16</option>
-                        <option value="17">z=17</option>
-                        <option value="18">z=18</option>
-                    </select>
-                </div>
-
-                <!-- ズーム別タイル統計 -->
-                <div id="tileStatsContainer" class="tile-stats-container" aria-label="ズーム別ダウンロードタイル統計">
+                <!-- ズーム別タイル統計（地図タイル） -->
+                <div id="tileStatsContainer" class="tile-stats-container" aria-label="地図タイルのズーム別統計">
                     <div class="tile-stats-row tile-stats-header">
                         <span class="tile-stats-label">ズームレベル</span>
                         <span class="tile-stats-count-label">タイル枚数</span>
@@ -225,7 +211,8 @@
                         <button id="measureTileSizeBtn"
                                 type="button"
                                 class="measure-size-btn"
-                                title="国土地理院サーバーへタイルごとにHEADリクエストし、実サイズの合計を表示します">
+                                data-measure-kind="map"
+                                title="国土地理院サーバーへ地図タイルごとにHEADリクエストし、実サイズの合計を表示します">
                             実測
                         </button>
                     </div>
@@ -278,6 +265,96 @@
                         <input type="text" id="tileSizeTotal" class="tile-stats-size" readonly value="0.0">
                         <span class="unit-label">MB</span>
                     </div>
+                </div>
+                </section>
+
+                <!-- ===== 標高タイル：幅の指定 → サイズ ===== -->
+                <!-- 範囲は読み込んだルート沿いだけ（ポイントの円は使わない） -->
+                <section class="tile-section dem-section" aria-labelledby="dem-tile-title">
+                <h3 id="dem-tile-title" class="tile-section-title">標高タイル</h3>
+
+                <!-- ルートからの片側の幅。min/max/step/value は config.js の値を app.js が設定する -->
+                <div class="buffer-radius-control" role="group" aria-label="標高タイルの幅の設定">
+                    <div class="buffer-radius-row">
+                        <label for="demRouteBufferSlider"
+                               title="ルートの中心線から片側にこの幅以内に掛かるタイルを対象にします">片側の幅</label>
+                        <input type="range" id="demRouteBufferSlider"
+                               aria-label="標高タイル ルートからの片側の幅スライダー">
+                        <input type="number" id="demRouteBufferValue"
+                               aria-label="標高タイル ルートからの片側の幅(m)" class="buffer-radius-value">
+                        <span class="unit-label">m</span>
+                    </div>
+                </div>
+
+                <!-- 種類別タイル統計（標高タイル）。id の末尾は config.js の DOWNLOAD_AREA.DEM.LAYERS のキー -->
+                <div id="demStatsContainer" class="tile-stats-container" aria-label="標高タイルの種類別統計">
+                    <div class="tile-stats-row tile-stats-header">
+                        <span class="tile-stats-label">メッシュ</span>
+                        <span class="tile-stats-count-label">タイル枚数</span>
+                        <span class="tile-stats-size-label">サイズ</span>
+                        <button id="measureDemSizeBtn"
+                                type="button"
+                                class="measure-size-btn"
+                                data-measure-kind="dem"
+                                title="国土地理院サーバーへ標高タイルごとにHEADリクエストし、実サイズの合計を表示します">
+                            実測
+                        </button>
+                    </div>
+                    <div class="tile-stats-row" data-dem="dem10">
+                        <span class="tile-stats-label">10m z=14</span>
+                        <input type="text" id="demCount_dem10" class="tile-stats-count" readonly value="0">
+                        <span class="unit-label">枚</span>
+                        <input type="text" id="demSize_dem10" class="tile-stats-size" readonly value="0.0">
+                        <span class="unit-label">MB</span>
+                    </div>
+                    <div class="tile-stats-row" data-dem="dem5">
+                        <span class="tile-stats-label">5m z=15</span>
+                        <input type="text" id="demCount_dem5" class="tile-stats-count" readonly value="0">
+                        <span class="unit-label">枚</span>
+                        <input type="text" id="demSize_dem5" class="tile-stats-size" readonly value="0.0">
+                        <span class="unit-label">MB</span>
+                    </div>
+                    <div class="tile-stats-row" data-dem="dem1">
+                        <span class="tile-stats-label">1m z=17</span>
+                        <input type="text" id="demCount_dem1" class="tile-stats-count" readonly value="0">
+                        <span class="unit-label">枚</span>
+                        <input type="text" id="demSize_dem1" class="tile-stats-size" readonly value="0.0">
+                        <span class="unit-label">MB</span>
+                    </div>
+                    <div class="tile-stats-row tile-stats-total">
+                        <span class="tile-stats-label">合計</span>
+                        <input type="text" id="demCountTotal" class="tile-stats-count" readonly value="0">
+                        <span class="unit-label">枚</span>
+                        <input type="text" id="demSizeTotal" class="tile-stats-size" readonly value="0.0">
+                        <span class="unit-label">MB</span>
+                    </div>
+                </div>
+                </section>
+
+                <!-- ===== 対象タイルの図示（地図タイルのズーム、または標高タイルの種類） ===== -->
+                <div class="tile-grid-control" role="group" aria-label="対象タイルの図示">
+                    <label for="tileGridZoomSelect">タイルを地図に図示</label>
+                    <select id="tileGridZoomSelect"
+                            title="選択したズームレベル（標高タイルは種類）でダウンロード対象となるタイルを地図上に矩形で図示します">
+                        <option value="">表示しない</option>
+                        <optgroup label="地図タイル">
+                            <option value="10">z=10</option>
+                            <option value="11">z=11</option>
+                            <option value="12">z=12</option>
+                            <option value="13">z=13</option>
+                            <option value="14">z=14</option>
+                            <option value="15">z=15</option>
+                            <option value="16">z=16</option>
+                            <option value="17">z=17</option>
+                            <option value="18">z=18</option>
+                        </optgroup>
+                        <!-- value は config.js の DOWNLOAD_AREA.DEM.LAYERS のキー -->
+                        <optgroup label="標高タイル">
+                            <option value="dem10">10m (z=14)</option>
+                            <option value="dem5">5m (z=15)</option>
+                            <option value="dem1">1m (z=17)</option>
+                        </optgroup>
+                    </select>
                 </div>
 
                 <!-- Download領域出力 -->
