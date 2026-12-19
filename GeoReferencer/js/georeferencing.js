@@ -1,5 +1,5 @@
 // ジオリファレンシング（画像重ね合わせ）機能を管理するモジュール
-import { Logger, errorHandler } from './utils.js';
+import { Logger, errorHandler, escapeHtml } from './utils.js';
 import { CONFIG } from './constants.js';
 import { mathUtils } from './math-utils.js';
 import { AffineTransformation } from './affine-transformation.js';
@@ -409,10 +409,10 @@ export class Georeferencing {
 
     createUpdatedPopupContent(pointInfo, transformedCoords) {
         try {
-            return pointInfo.name || 'ポイント';
+            return escapeHtml(pointInfo.name || 'ポイント');
         } catch (error) {
             this.logger.error('ポップアップ内容作成エラー', error);
-            return pointInfo.name || 'ポイント';
+            return escapeHtml(pointInfo.name || 'ポイント');
         }
     }
 
@@ -743,7 +743,7 @@ export class Georeferencing {
 
             if (newLatLng) {
                 marker.setLatLng(newLatLng);
-                const updatedPopupContent = data.name || data.id || 'ポイント';
+                const updatedPopupContent = escapeHtml(data.name || data.id || 'ポイント');
                 marker.bindPopup(updatedPopupContent);
             }
         });

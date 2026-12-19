@@ -28,15 +28,16 @@
              作業するデータセットだけを開く流れにする（「現在公開中」を見出しに置くのはこのため。
              ↻ は3つ分をまとめて取得するので、1つしか見えないと結果を確かめられない）。
 
-             並び順は更新頻度の高い順（通行止め → ハイキングマップ → 地図・標高タイル）。
+             並び順は更新頻度の高い順（通行止め・使用禁止施設 → ハイキングマップ → 地図・標高タイル）。
 
              開閉は地図の表示とは無関係。地図に出す・出さないは各データセットの
              「地図に表示」に任せる（通行止め地点をハイキングマップデータに重ねて確かめられるように）。 -->
 
-        <!-- 通行止め・通行困難地点 -->
+        <!-- 通行止め・通行困難地点と使用禁止施設（MapEditor が1つの Closure-*.geojson で出力し、closures として公開する）。
+             見出しは「地図・標高タイルのダウンロード領域」と同じ字数に収め、1行で表示する -->
         <details class="panel-section" name="dataset">
             <summary class="section-head">
-                <span class="section-title">通行止め・通行困難地点</span>
+                <span class="section-title">通行止め・通行困難・使用禁止施設</span>
                 <span class="published-row">
                     <span class="label">現在公開中</span>
                     <input type="text" class="text-input" id="closurePublished" readonly>

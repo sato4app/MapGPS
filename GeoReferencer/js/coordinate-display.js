@@ -1,5 +1,5 @@
 // 画像座標表示・変換機能を管理するモジュール
-import { Logger, errorHandler } from './utils.js';
+import { Logger, errorHandler, escapeHtml } from './utils.js';
 import { mathUtils } from './math-utils.js';
 
 export class CoordinateDisplay {
@@ -235,13 +235,13 @@ export class CoordinateDisplay {
 
     createCoordinatePopupContent(coord, type, index, latLng) {
         const pointId = coord.name || coord.id || `${type} ${index + 1}`;
-        return pointId;
+        return escapeHtml(pointId);
     }
 
     static createGpsPopupContent(point) {
         const location = point.location || '';
         const displayName = location || point.name || point.pointId || '';
-        return `${point.pointId}<br>${displayName}`;
+        return `${escapeHtml(point.pointId)}<br>${escapeHtml(displayName)}`;
     }
 
     static createRouteWaypointPopupContent(point, routeName, label, pointIndex) {
@@ -249,7 +249,7 @@ export class CoordinateDisplay {
     }
 
     static createSpotPopupContent(item, latLng) {
-        return item.name || item.spotId;
+        return escapeHtml(item.name || item.spotId);
     }
 
     // createCustomMarkerはmathUtilsに統合されました

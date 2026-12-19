@@ -172,6 +172,8 @@ body {
     color: #a15c00;
     margin-bottom: 10px;
     line-height: 1.4;
+    /* 注意が複数あるときは改行（\n）で分けて出す（通行止め地点と使用禁止施設など） */
+    white-space: pre-line;
 }
 
 .summary-note:empty {
@@ -329,7 +331,7 @@ input[type="file"] {
     border: none;
 }
 
-/* 通行止め・通行困難地点のマーカーは影を付けて地図から浮かせる（等高線の多い所でも見分けやすく） */
+/* 通行止め・通行困難地点と使用禁止施設のマーカーは影を付けて地図から浮かせる（等高線の多い所でも見分けやすく） */
 .closure-marker svg {
     filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.55));
 }

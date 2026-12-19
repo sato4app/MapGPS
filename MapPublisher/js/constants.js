@@ -42,7 +42,8 @@ export const MAPDATA_TYPES = ['ポイントGPS', 'route', 'spot'];
 export const EXCLUDED_TYPE_LABELS = {
     route_waypoint: 'ルート中間点',
     area: 'エリア',
-    closure: '通行止め地点'
+    closure: '通行止め地点',
+    facility: '使用禁止施設'
 };
 
 // 公開対象外のうち、除外を知らせないもの。
@@ -99,6 +100,27 @@ export const CLOSURE_KIND_LABELS = {
 // 区分の既定値。MapEditor の CLOSURE_DEFAULT_KIND と揃える。
 // 公開スキーマでは kind は closed / difficult のみで、未選択は存在しない。
 export const CLOSURE_DEFAULT_KIND = 'closed';
+
+// ===== 使用禁止施設（closures に同居する facility）の表示 =====
+// MapEditor が通行止め地点と同じ Closure-*.geojson に入れて出力する。スポットが基点で、
+// spotId でスポットを参照し、位置・名称はスポットに合わせてある（MapEditor の役割）。
+
+// マーカーの既定スタイル。minoh-hiking にはまだ施設の表示が無いため、MapEditor の
+// FACILITY_STYLES に合わせる。スポット（青の正方形）に重なるので、角の丸い正方形に記号を描く。
+// prohibited: 使用禁止（赤に白の鍵＝閉鎖）/ other: その他（橙に白の「!」）
+export const FACILITY_STYLES = {
+    prohibited: { color: '#DC2626', shape: 'facilityLock', size: 20 },
+    other: { color: '#EA580C', shape: 'facilityExclamation', size: 20 }
+};
+
+// 区分（kind）の表示ラベル
+export const FACILITY_KIND_LABELS = {
+    prohibited: '使用禁止',
+    other: 'その他'
+};
+
+// 区分の既定値。MapEditor の FACILITY_DEFAULT_KIND と揃える（不正値はこの値へ寄せる）
+export const FACILITY_DEFAULT_KIND = 'prohibited';
 
 // ===== 地図・標高タイルのダウンロード領域（tiles）=====
 // GeoJSON ではない（契約 2.1 §3.6）。DownloadArea が出力した tile_manifest.json を

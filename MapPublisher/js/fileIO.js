@@ -80,16 +80,25 @@ export function setupClosureLoad(onLoaded) {
         const result = ClosureData.load(json);
 
         if (result.total === 0) {
-            showEmptyLoaded(fileName, '通行止め・通行困難地点');
+            showEmptyLoaded(fileName, '通行止め・通行困難地点と使用禁止施設');
             return;
         }
 
-        const counts = ClosureData.getCounts();
-        const msg = `${result.total}件を読み込みました（通行止め ${counts.closed} / 通行困難 ${counts.difficult}）`;
+        const c = ClosureData.getCounts();
+        const msg = `${result.total}件を読み込みました（通行止め ${c.closed} / 通行困難 ${c.difficult}`
+            + ` / 使用禁止施設 ${c.facilities}）`;
 
-        // 区分が未選択・不正だった地点は既定値へ寄せている。黙って変えると気づけないため知らせる
-        if (result.normalized > 0) {
-            showMessage(`${msg}\n区分が未設定の${result.normalized}件を「通行止め」として扱います`, 'warning');
+        // 区分が未選択・不正だった地点・施設は既定値へ寄せている。黙って変えると気づけないため知らせる
+        const notes = [];
+        if (result.normalized.closures > 0) {
+            notes.push(`区分が未設定の地点${result.normalized.closures}件を「通行止め」として扱います`);
+        }
+        if (result.normalized.facilities > 0) {
+            notes.push(`区分が未設定の施設${result.normalized.facilities}件を「使用禁止」として扱います`);
+        }
+
+        if (notes.length > 0) {
+            showMessage([msg, ...notes].join('\n'), 'warning');
         } else {
             showMessage(msg, 'success');
         }

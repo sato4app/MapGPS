@@ -1,4 +1,4 @@
-import { Logger } from './utils.js';
+import { Logger, escapeHtml } from './utils.js';
 import { mathUtils } from './math-utils.js';
 
 export class AreaHandler {
@@ -89,7 +89,7 @@ export class AreaHandler {
 
                     // ポップアップにエリア名を表示（確実に表示されるようにフォールバック）
                     const displayName = area.name || area.id || `エリア ${index + 1}`;
-                    polygon.bindPopup(displayName);
+                    polygon.bindPopup(escapeHtml(displayName));
                     this.areaPolygons.push(polygon);
 
                     // 各頂点にピンクの菱形マーカーを追加

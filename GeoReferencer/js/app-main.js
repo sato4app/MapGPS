@@ -10,7 +10,7 @@ import { UIHandlers } from './ui-handlers.js';
 import { FileHandler } from './file-handler.js';
 import { DataImporter } from './data-importer.js';
 import { CONFIG, DEFAULTS } from './constants.js';
-import { Logger, errorHandler } from './utils.js';
+import { Logger, errorHandler, escapeHtml } from './utils.js';
 
 // 標高取得
 import { ElevationFetcher } from './elevation-fetcher.js';
@@ -1088,10 +1088,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.body.innerHTML = `
             <div style="padding: 20px; color: red; font-family: monospace;">
                 <h2>アプリケーション起動エラー</h2>
-                <p>エラー: ${error.message}</p>
+                <p>エラー: ${escapeHtml(error.message)}</p>
                 <details>
                     <summary>詳細情報</summary>
-                    <pre>${error.stack}</pre>
+                    <pre>${escapeHtml(error.stack)}</pre>
                 </details>
                 <p>ローカルサーバーが起動していることを確認してください。</p>
                 <p>例: <code>python -m http.server 8000</code></p>

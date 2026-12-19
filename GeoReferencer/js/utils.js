@@ -99,6 +99,17 @@ export class Logger {
 // ===============================================
 // エラーハンドリング機能
 // ===============================================
+// HTMLのエスケープ。Leaflet のポップアップは文字列を HTML として解釈するため、
+// ファイルに由来する値（ID・名称など）は必ずこれを通してから埋め込む
+export function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 export class ErrorHandler {
     constructor() {
         this.logger = new Logger('ErrorHandler');
@@ -145,8 +156,8 @@ export class ErrorHandler {
         messageBox.setAttribute('aria-live', 'polite');
         
         messageBox.innerHTML = `
-            <h3 class="${type}">${this.escapeHtml(title)}</h3>
-            <p>${this.escapeHtml(message)}</p>
+            <h3 class="${type}">${escapeHtml(title)}</h3>
+            <p>${escapeHtml(message)}</p>
             <button class="${type}" type="button" aria-label="メッセージを閉じる">OK</button>
         `;
         
@@ -195,12 +206,6 @@ export class ErrorHandler {
         existingBoxes.forEach(box => {
             this.removeMessageBox(box);
         });
-    }
-    
-    escapeHtml(text) {
-        const div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML;
     }
     
     handle(error, userMessage = null, context = 'Unknown') {

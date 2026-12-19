@@ -1,4 +1,4 @@
-// 地図上のマーカー描画（ハイキングマップデータ・通行止め地点で共通）
+// 地図上のマーカー描画（ハイキングマップデータ・通行止め地点・使用禁止施設で共通）
 //
 // 形状と既定色は minoh-hiking のマーカー設定に合わせてある。
 // 本アプリは公開前の確認用であり、利用者が見る地図と同じ見え方にすることを優先する。
@@ -51,6 +51,44 @@ function warningSvg(color, s) {
         + `<circle cx="${c}" cy="${(s * 0.7).toFixed(1)}" r="${(w * 0.55).toFixed(1)}" fill="${GLYPH}" />`;
 }
 
+// 使用禁止施設（MapEditor の施設マーカーと同じ形）。角の丸い正方形に白の縁を付け、
+// 中に白の記号（glyph: 'lock' = 鍵（閉鎖）/ 'exclamation' =「!」）を描く。
+// 施設はスポット（青の正方形）に重ねて置かれるため、白の縁でスポットから切り離す。
+// 「!」はフォント差をなくすため文字ではなく棒と点で描く
+function facilitySvg(color, s, glyph) {
+    const edge = Math.max(1.5, s * 0.08);   // 外側の白の縁
+    const radius = s * 0.2;
+    const inner = s - edge * 2;
+    const sw = Math.max(2, s * 0.13);       // 記号の線の太さ
+    const c = s / 2;
+    const f = (v) => v.toFixed(1);
+
+    let mark;
+    if (glyph === 'exclamation') {
+        mark = `<line x1="${c}" y1="${f(s * 0.27)}" x2="${c}" y2="${f(s * 0.55)}" stroke="${WHITE}" stroke-width="${f(sw)}" stroke-linecap="round" />`
+            + `<circle cx="${c}" cy="${f(s * 0.72)}" r="${f(sw * 0.6)}" fill="${WHITE}" />`;
+    } else {
+        // 鍵（南京錠）: 上の半円のつる＋下の胴、胴には地の色で鍵穴を抜く
+        const ar = s * 0.15;                       // つるの半径（左右の脚の間隔の半分）
+        const arcY = s * 0.38;                     // つるの半円の中心の高さ
+        const bodyTop = s * 0.47;
+        const bodyH = s * 0.32;
+        const bodyW = s * 0.46;
+        const shackleW = Math.max(1.5, s * 0.09);  // つるの線の太さ
+        const shackle = `M${f(c - ar)},${f(bodyTop + 0.5)} L${f(c - ar)},${f(arcY)} `
+            + `A${f(ar)},${f(ar)} 0 0 1 ${f(c + ar)},${f(arcY)} L${f(c + ar)},${f(bodyTop + 0.5)}`;
+        const holeR = Math.max(0.9, s * 0.05);
+        mark = `<path d="${shackle}" fill="none" stroke="${WHITE}" stroke-width="${f(shackleW)}" />`
+            + `<rect x="${f(c - bodyW / 2)}" y="${f(bodyTop)}" width="${f(bodyW)}" height="${f(bodyH)}" rx="${f(s * 0.06)}" fill="${WHITE}" />`
+            + `<circle cx="${c}" cy="${f(bodyTop + bodyH * 0.4)}" r="${f(holeR)}" fill="${color}" />`
+            + `<rect x="${f(c - holeR * 0.5)}" y="${f(bodyTop + bodyH * 0.4)}" width="${f(holeR)}" height="${f(bodyH * 0.35)}" fill="${color}" />`;
+    }
+
+    return `<rect x="0" y="0" width="${s}" height="${s}" rx="${radius.toFixed(1)}" fill="${WHITE}" />`
+        + `<rect x="${edge.toFixed(1)}" y="${edge.toFixed(1)}" width="${inner.toFixed(1)}" height="${inner.toFixed(1)}" rx="${Math.max(0, radius - edge).toFixed(1)}" fill="${color}" />`
+        + mark;
+}
+
 // 形状のSVG断片を返す。box は当たり領域の一辺、size は描画サイズ。
 function shapeSvg(shape, color, size, box) {
     const offset = (box - size) / 2; // 当たり領域の中央に形状を置く
@@ -60,6 +98,10 @@ function shapeSvg(shape, color, size, box) {
     }
     if (shape === 'warning') {
         return `<g transform="translate(${offset},${offset})">${warningSvg(color, size)}</g>`;
+    }
+    if (shape === 'facilityLock' || shape === 'facilityExclamation') {
+        const glyph = shape === 'facilityExclamation' ? 'exclamation' : 'lock';
+        return `<g transform="translate(${offset},${offset})">${facilitySvg(color, size, glyph)}</g>`;
     }
     if (shape === 'triangle') {
         return `<polygon points="${box / 2},${offset} ${offset + size},${offset + size} `

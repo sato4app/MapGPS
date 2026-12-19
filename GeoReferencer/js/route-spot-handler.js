@@ -1,6 +1,6 @@
 // ルート・スポットデータ処理機能を管理するモジュール
 // JSONファイル自動判定、ルート・スポットマーカー表示機能を提供
-import { Logger, errorHandler } from './utils.js';
+import { Logger, errorHandler, escapeHtml } from './utils.js';
 import { mathUtils } from './math-utils.js';
 import { CoordinateDisplay } from './coordinate-display.js';
 
@@ -879,7 +879,7 @@ export class RouteSpotHandler {
                     // ポップアップを追加
                     const popupContent = `
                         <div style="font-size: 12px;">
-                            <strong>${point.id}</strong><br>
+                            <strong>${escapeHtml(point.id)}</strong><br>
                             緯度: ${point.lat.toFixed(6)}<br>
                             経度: ${point.lng.toFixed(6)}<br>
                             画像座標: (${Math.round(point.imageX)}, ${Math.round(point.imageY)})

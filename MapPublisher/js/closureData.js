@@ -1,10 +1,14 @@
-// 通行止め・通行困難地点（closures）の保持・表示・公開用整形
+// 通行止め・通行困難地点と使用禁止施設（closures）の保持・表示・公開用整形
 //
-// 地点の登録・編集は MapEditor の役割。本アプリは読み込んで確認し、公開するだけ。
-// 公開スキーマの正本は minoh-hiking `docs/publish-api-202608.md` §3.3。
+// 地点・施設の登録・編集は MapEditor の役割。本アプリは読み込んで確認し、公開するだけ。
+// MapEditor は通行止め地点（type: closure）と使用禁止施設（type: facility）を
+// 1つの Closure-*.geojson に入れて出力し、公開も closures データセット1つで行う。
+// 通行止めの公開スキーマの正本は minoh-hiking `docs/publish-api-202608.md` §3.3。
+// 使用禁止施設は MapEditor の出力形式（dataspec-geojson-202612.md §5.5）をそのまま公開する。
 
 import {
-    CLOSURE_STYLES, CLOSURE_ICON_BOX, CLOSURE_KIND_LABELS, CLOSURE_DEFAULT_KIND
+    CLOSURE_STYLES, CLOSURE_ICON_BOX, CLOSURE_KIND_LABELS, CLOSURE_DEFAULT_KIND,
+    FACILITY_STYLES, FACILITY_KIND_LABELS, FACILITY_DEFAULT_KIND
 } from './constants.js';
 import { createPointMarker } from './render.js';
 import { roundCoord, escapeHtml, getDateIso } from './utils.js';
@@ -14,25 +18,37 @@ const state = {
     layer: null,
     loaded: false,       // 読み込み済みか（0件＝全解除も読み込み済みのため件数では判定しない）
     features: [],
-    normalizedCount: 0   // 読み込み時に kind を既定値へ寄せた件数
+    // 読み込み時に kind を既定値へ寄せた件数（通行止め地点・使用禁止施設のそれぞれ）
+    normalized: { closures: 0, facilities: 0 }
 };
 
 export function init(map) {
     state.map = map;
 }
 
-// ===== 読み込み =====
+// ===== 種類の判定 =====
+
+function isPointFeature(feature) {
+    return !!feature && !!feature.geometry && feature.geometry.type === 'Point'
+        && Array.isArray(feature.geometry.coordinates) && !!feature.properties;
+}
+
+// 使用禁止施設の Feature か。施設は MapEditor が必ず type: facility を付けて出力する
+function isFacility(feature) {
+    return isPointFeature(feature) && feature.properties.type === 'facility';
+}
 
 // 通行止め・通行困難地点の Feature か。
 // 公開ストアの古い geojson には properties.type が無いことがあるため、その場合は
 // 通行止め固有の項目（kind、旧形式の status）の有無で見分ける。
 function isClosure(feature) {
-    if (!feature || !feature.geometry || feature.geometry.type !== 'Point'
-        || !Array.isArray(feature.geometry.coordinates) || !feature.properties) return false;
+    if (!isPointFeature(feature)) return false;
 
     const p = feature.properties;
     return p.type === 'closure' || (!p.type && ('kind' in p || 'status' in p));
 }
+
+// ===== 読み込み =====
 
 // 読み込みは置換方式（ハイキングマップデータと同じ理由。mapData.js の load を参照）
 export function load(json) {
@@ -42,21 +58,33 @@ export function load(json) {
 
     // 1件でも対象外があればファイルごと受け付けない。一部だけを取り込むと、
     // 別のファイルの地点が通行止めになったり、地点が黙って減ったまま公開できたりするため。
-    const invalidCount = json.features.filter(f => !isClosure(f)).length;
+    const invalidCount = json.features.filter(f => !isClosure(f) && !isFacility(f)).length;
     if (invalidCount > 0) {
-        throw new Error(`通行止め・通行困難地点のファイルではありません（対象外のデータが${invalidCount}件あります）`);
+        throw new Error('通行止め・通行困難地点、使用禁止施設のファイルではありません'
+            + `（対象外のデータが${invalidCount}件あります）`);
     }
 
     const features = [];
-    let normalized = 0;
+    const normalized = { closures: 0, facilities: 0 };
 
     json.features.forEach(f => {
         const p = f.properties;
+
+        if (isFacility(f)) {
+            // 施設の kind は prohibited / other のみ。不正値は既定値へ寄せ、件数を返して気づけるようにする
+            if (p.kind !== 'prohibited' && p.kind !== 'other') {
+                p.kind = FACILITY_DEFAULT_KIND;
+                normalized.facilities++;
+            }
+            features.push(f);
+            return;
+        }
+
         // 公開スキーマの kind は closed / difficult のみ。
         // 未選択・不正値は既定値へ寄せ、件数を呼び出し側へ返して気づけるようにする。
         if (p.kind !== 'closed' && p.kind !== 'difficult') {
             p.kind = CLOSURE_DEFAULT_KIND;
-            normalized++;
+            normalized.closures++;
         }
         // status は廃止済み。読み込んだ値は捨てる
         delete p.status;
@@ -65,7 +93,7 @@ export function load(json) {
 
     state.loaded = true;
     state.features = features;
-    state.normalizedCount = normalized;
+    state.normalized = normalized;
 
     redraw();
     return { total: features.length, normalized };
@@ -74,7 +102,7 @@ export function load(json) {
 export function clear() {
     state.loaded = false;
     state.features = [];
-    state.normalizedCount = 0;
+    state.normalized = { closures: 0, facilities: 0 };
     redraw();
 }
 
@@ -84,37 +112,73 @@ export function isLoaded() {
 
 // ===== 件数 =====
 
-export function getCounts() {
-    const counts = { closed: 0, difficult: 0, total: state.features.length };
-    state.features.forEach(f => {
-        const kind = f.properties && f.properties.kind;
-        if (kind === 'difficult') counts.difficult++;
-        else counts.closed++;
+// 区分ごとの件数。読み込んだデータと公開中のデータの双方に使う（publish.js の内訳と揃えるため）。
+// type が facility 以外はすべて通行止め地点として数える（公開中の古いデータには type が無い）。
+// kind が不正な地点は、読み込み時と同じく既定値（通行止め・使用禁止）の側に数える。
+export function countsOf(features) {
+    const counts = { closed: 0, difficult: 0, prohibited: 0, other: 0, closures: 0, facilities: 0 };
+
+    (features || []).forEach(f => {
+        const p = (f && f.properties) || {};
+        if (p.type === 'facility') {
+            counts.facilities++;
+            if (p.kind === 'other') counts.other++;
+            else counts.prohibited++;
+        } else {
+            counts.closures++;
+            if (p.kind === 'difficult') counts.difficult++;
+            else counts.closed++;
+        }
     });
     return counts;
 }
 
-export function getNormalizedCount() {
-    return state.normalizedCount;
+export function getCounts() {
+    return { ...countsOf(state.features), total: state.features.length };
+}
+
+export function getNormalizedCounts() {
+    return { ...state.normalized };
 }
 
 // ===== 描画 =====
 
+// 解除予定日（YYYY-MM-DD）の行。過ぎていれば minoh-hiking と同じく注記する（公開前に気づけるように）
+function reopenLine(reopenDate) {
+    const passed = reopenDate < getDateIso() ? '（予定日を過ぎています）' : '';
+    return `解除予定: ${escapeHtml(reopenDate)}${passed}`;
+}
+
 // ポップアップは公開後に minoh-hiking で見える内容に合わせる
-function popupHtml(feature) {
-    const p = feature.properties || {};
+function closurePopupHtml(p) {
     const lines = [`<strong>${escapeHtml(p.name || p.id || '')}</strong>`];
     const kindLabel = CLOSURE_KIND_LABELS[p.kind];
     if (kindLabel) lines.push(escapeHtml(kindLabel));
     if (p.reason) lines.push(`理由: ${escapeHtml(p.reason)}`);
-    // 解除予定日（YYYY-MM-DD）。過ぎていれば minoh-hiking と同じく注記する（公開前に気づけるように）
-    if (p.reopenDate) {
-        const passed = p.reopenDate < getDateIso() ? '（予定日を過ぎています）' : '';
-        lines.push(`解除予定: ${escapeHtml(p.reopenDate)}${passed}`);
-    }
+    if (p.reopenDate) lines.push(reopenLine(p.reopenDate));
     if (p.note) lines.push(escapeHtml(p.note));
     if (p.updatedAt) lines.push(`更新日: ${escapeHtml(p.updatedAt)}`);
     return lines.join('<br>');
+}
+
+// 施設のポップアップは MapEditor と同じ項目を出す。通行止め地点と並んで表示されるため、
+// 区分の前に「使用禁止施設」と添えて、どちらの地点か見分けられるようにする
+function facilityPopupHtml(p) {
+    const lines = [`<strong>${escapeHtml(p.name || p.id || '')}</strong>`];
+    const kindLabel = FACILITY_KIND_LABELS[p.kind] || FACILITY_KIND_LABELS[FACILITY_DEFAULT_KIND];
+    lines.push(`使用禁止施設: ${escapeHtml(kindLabel)}`);
+    if (p.reopenDate) lines.push(reopenLine(p.reopenDate));
+    if (p.note) lines.push(escapeHtml(p.note));
+    if (p.updatedAt) lines.push(`更新日: ${escapeHtml(p.updatedAt)}`);
+    return lines.join('<br>');
+}
+
+function markerStyle(feature) {
+    const kind = feature.properties.kind;
+    if (isFacility(feature)) {
+        return FACILITY_STYLES[kind] || FACILITY_STYLES[FACILITY_DEFAULT_KIND];
+    }
+    return CLOSURE_STYLES[kind] || CLOSURE_STYLES[CLOSURE_DEFAULT_KIND];
 }
 
 function redraw() {
@@ -129,18 +193,18 @@ function redraw() {
     const layer = L.layerGroup();
 
     state.features.forEach(feature => {
-        const kind = feature.properties.kind;
-        const style = CLOSURE_STYLES[kind] || CLOSURE_STYLES[CLOSURE_DEFAULT_KIND];
         const [lng, lat] = feature.geometry.coordinates;
 
-        // 通行止め地点はハイキングマップデータより前面に置く（既定の markerPane を使う）
-        const marker = createPointMarker([lat, lng], style, {
+        // 通行止め地点・施設はハイキングマップデータより前面に置く（既定の markerPane を使う）。
+        // 施設はスポットと同じ位置にあるため、前面に置かないとスポットに隠れる
+        const marker = createPointMarker([lat, lng], markerStyle(feature), {
             interactive: true,
             className: 'closure-marker',
             hitArea: true,
             box: CLOSURE_ICON_BOX
         });
-        marker.bindPopup(popupHtml(feature));
+        const p = feature.properties || {};
+        marker.bindPopup(isFacility(feature) ? facilityPopupHtml(p) : closurePopupHtml(p));
         layer.addLayer(marker);
     });
 
@@ -158,9 +222,8 @@ export function setVisible(visible) {
 
 // ===== 公開用整形 =====
 
-// 公開スキーマ（publish-api-202608.md §3.3）のプロパティ順に整形する
-function toPublishFeature(feature) {
-    const p = feature.properties || {};
+// 通行止め地点は公開スキーマ（publish-api-202608.md §3.3）のプロパティ順に整形する
+function toPublishClosure(p) {
     const props = {
         type: 'closure',
         id: p.id || '',
@@ -173,10 +236,31 @@ function toPublishFeature(feature) {
     // 形式（YYYY-MM-DD の実在日付）の検査はサーバーが行う（不正なら 400 の理由をそのまま表示する）
     if (p.reopenDate) props.reopenDate = p.reopenDate;
     props.updatedAt = p.updatedAt || '';
+    return props;
+}
 
+// 使用禁止施設は MapEditor の出力（dataspec-geojson-202612.md §5.5.1）と同じプロパティ順に整形する。
+// spotId（基点のスポットの id）も公開する
+function toPublishFacility(p) {
+    const props = {
+        type: 'facility',
+        id: p.id || '',
+        name: p.name || '',
+        spotId: p.spotId || '',
+        kind: p.kind === 'other' ? 'other' : FACILITY_DEFAULT_KIND
+    };
+    if (p.note) props.note = p.note;
+    // 形式の検査はサーバーが行う（closures の reopenDate として通行止め地点と同じ検査を受ける）
+    if (p.reopenDate) props.reopenDate = p.reopenDate;
+    props.updatedAt = p.updatedAt || '';
+    return props;
+}
+
+function toPublishFeature(feature) {
+    const p = feature.properties || {};
     return {
         type: 'Feature',
-        properties: props,
+        properties: isFacility(feature) ? toPublishFacility(p) : toPublishClosure(p),
         geometry: {
             type: 'Point',
             coordinates: roundCoord(feature.geometry.coordinates)

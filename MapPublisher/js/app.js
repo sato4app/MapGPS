@@ -48,12 +48,23 @@ function updateClosureSummary() {
         return;
     }
 
-    const counts = ClosureData.getCounts();
-    summary.textContent = `通行止め ${counts.closed} / 通行困難 ${counts.difficult}`
-        + `（計 ${counts.total}件）`;
+    // 地点と施設は1行ずつに分ける（4つの区分を1行に並べるとパネルの幅に収まらない）
+    const c = ClosureData.getCounts();
+    const lines = [
+        `地点: 通行止め ${c.closed} / 通行困難 ${c.difficult}（計 ${c.closures}件）`,
+        `施設: 使用禁止 ${c.prohibited} / その他 ${c.other}（計 ${c.facilities}件）`
+    ].map(text => {
+        const line = document.createElement('div');
+        line.textContent = text;
+        return line;
+    });
+    summary.replaceChildren(...lines);
 
-    const normalized = ClosureData.getNormalizedCount();
-    note.textContent = normalized > 0 ? `区分未設定 ${normalized}件を通行止めとして扱います` : '';
+    const normalized = ClosureData.getNormalizedCounts();
+    const notes = [];
+    if (normalized.closures > 0) notes.push(`区分未設定の地点 ${normalized.closures}件を通行止めとして扱います`);
+    if (normalized.facilities > 0) notes.push(`区分未設定の施設 ${normalized.facilities}件を使用禁止として扱います`);
+    note.textContent = notes.join('\n');
 }
 
 // 表示する範囲の選択候補は、読み込んだファイルに含まれる「種類＋z」で決まる。
@@ -183,12 +194,12 @@ document.getElementById('clearMapDataBtn').addEventListener('click', function ()
 
 document.getElementById('clearClosureBtn').addEventListener('click', function () {
     if (!ClosureData.isLoaded()) {
-        showMessage('読み込んだ登録地点はありません', 'warning');
+        showMessage('読み込んだ通行止め地点・使用禁止施設はありません', 'warning');
         return;
     }
     ClosureData.clear();
     updateClosureSummary();
-    showMessage('登録地点を消去しました', 'success');
+    showMessage('通行止め地点・使用禁止施設を消去しました', 'success');
 });
 
 document.getElementById('clearTileBtn').addEventListener('click', function () {

@@ -67,16 +67,15 @@ function breakdownMapData(geojson) {
     }));
 }
 
+// 通行止め地点（通行止め・通行困難）と使用禁止施設（使用禁止・その他）の4区分。
+// 施設のラベルは「施設」を添え、確認ダイアログで地点の区分と取り違えないようにする
 function breakdownClosures(geojson) {
-    let closed = 0;
-    let difficult = 0;
-    (geojson.features || []).forEach(f => {
-        if (f && f.properties && f.properties.kind === 'difficult') difficult++;
-        else closed++;
-    });
+    const c = ClosureData.countsOf(geojson.features);
     return [
-        { label: '通行止め', count: closed },
-        { label: '通行困難', count: difficult }
+        { label: '通行止め', count: c.closed },
+        { label: '通行困難', count: c.difficult },
+        { label: '施設（使用禁止）', count: c.prohibited },
+        { label: '施設（その他）', count: c.other }
     ];
 }
 
@@ -122,7 +121,7 @@ function fileVersion(published) {
 const DATASETS = {
     closures: {
         key: 'closures',
-        label: '通行止め・通行困難地点',
+        label: '通行止め・通行困難地点と使用禁止施設',
         url: API_URLS.closures,
         unit: '件',
         sourceApp: 'MapEditor',
@@ -137,9 +136,10 @@ const DATASETS = {
         validate: validateGeoJson,
         count: countFeatures,
         breakdown: breakdownClosures,
+        // 区分の並びは MapEditor の出力名（Closure-{日付}_C_D_P_O）に揃える
         fileName: p => {
-            const b = breakdownClosures(p);
-            return `Closure-${fileVersion(p)}_C${b[0].count}_D${b[1].count}.geojson`;
+            const c = ClosureData.countsOf(p.features);
+            return `Closure-${fileVersion(p)}_C${c.closed}_D${c.difficult}_P${c.prohibited}_O${c.other}.geojson`;
         }
     },
     mapdata: {

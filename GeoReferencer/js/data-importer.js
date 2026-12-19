@@ -1,4 +1,4 @@
-import { Logger, errorHandler } from './utils.js';
+import { Logger, errorHandler, escapeHtml } from './utils.js';
 import { CONFIG } from './constants.js';
 
 export class DataImporter {
@@ -567,7 +567,7 @@ export class DataImporter {
                     },
                     onEachFeature: (feature, layer) => {
                         if (feature.properties && feature.properties.name) {
-                            layer.bindPopup(feature.properties.name);
+                            layer.bindPopup(escapeHtml(feature.properties.name));
                         }
                     }
                 }).addTo(this.app.mapCore.map);

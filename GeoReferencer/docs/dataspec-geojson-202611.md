@@ -27,7 +27,7 @@
                                        [統合.geojson]
 ```
 
-- **GeoReferencer**: PNG 画像を国土地理院地図に対してジオリファレンス（最小二乗法による 6 パラメータアフィン変換）し、画像内座標を GPS 座標（緯度・経度）に変換した結果を GeoJSON で出力します。地域ごとに 1 ファイルを出力する運用を想定します。
+- **GeoReferencer**: PNG 画像を国土地理院地図に対してジオリファレンス（最小二乗法による 6 パラメータアフィン変換）し、画像内座標を GPS 座標（緯度・経度）に変換した結果を GeoJSON で出力します。地域ごとに 1 ファイルを出力する運用を想定します。ブラウザ版のほか、CLI 版（`cli/georef-cli.js`）からも出力できます。
 - **MapEditor**: GeoReferencer が地域ごとに出力した複数 GeoJSON をまとめて読み込み、地図上で編集後、1 つの GeoJSON として再出力します。
 
 ## 2. 共通仕様
@@ -44,7 +44,7 @@
 
 ### 2.1 数値精度
 
-- GeoReferencer 出力: 経度・緯度を **小数点以下5桁** に丸めて出力（標高は小数点以下1桁）。
+- GeoReferencer 出力: 経度・緯度を **小数点以下5桁** に丸めて出力（API から取得した標高は小数点以下1桁、入力 JSON 由来の標高は小数点以下5桁に丸め）。
 - MapEditor 出力: 内部に保持した座標値をそのまま出力（読み込んだ精度を維持）。
 
 ### 2.2 FeatureCollection の基本構造
@@ -60,7 +60,7 @@
 
 ## 3. GeoReferencer 出力ファイル仕様（MapEditor の入力）
 
-GeoReferencer が「GeoJSON 出力」操作で生成するファイルの仕様です。MapEditor はこのフォーマットの複数ファイルを読み込みます。
+GeoReferencer の「変換後のGPS値をGeoJSONファイルに保存」ボタン、または CLI 版の実行で生成するファイルの仕様です。MapEditor はこのフォーマットの複数ファイルを読み込みます。
 
 ### 3.1 ファイル名
 
@@ -88,6 +88,8 @@ GeoReferencer が「GeoJSON 出力」操作で生成するファイルの仕様�
 | `area` | Polygon | 画像上のエリア |
 
 #### 3.2.1 ポイント（`type: "point"`）
+
+ブラウザ版では、複合形式のポイントと、`type: "pointJSON"` を指定した個別形式のポイントが出力されます。CLI 版では全ポイントが出力されます。
 
 | プロパティ | 値・型 | 説明 |
 |-----------|--------|------|
@@ -125,8 +127,8 @@ GeoReferencer が「GeoJSON 出力」操作で生成するファイルの仕様�
 | `type` | `"route"` | 固定値 |
 | `startPoint` | String | 開始ポイント ID（取得不能時 `"unknown_start"`） |
 | `endPoint` | String | 終了ポイント ID（取得不能時 `"unknown_end"`） |
-| `startPointGPS` | `[lng, lat]` または `null` | 開始ポイントの GPS 座標。同一 GeoJSON 内のポイント／スポット Feature から解決 |
-| `endPointGPS` | `[lng, lat]` または `null` | 終了ポイントの GPS 座標 |
+| `startPointGPS` | `[lng, lat]` / `[lng, lat, elevation]` / `null` | 開始ポイントの GPS 座標。同一 GeoJSON 内のポイント／スポット Feature から解決 |
+| `endPointGPS` | `[lng, lat]` / `[lng, lat, elevation]` / `null` | 終了ポイントの GPS 座標 |
 | `source` | `"image_transformed"` | 固定値 |
 | `description` | `"ルート（GPS変換済）"` | 固定値 |
 
@@ -159,14 +161,15 @@ GeoReferencer が「GeoJSON 出力」操作で生成するファイルの仕様�
 
 **`startPointGPS` / `endPointGPS` の解決優先順位**:
 1. 同一 GeoJSON 内のポイント／スポット Feature から、`id` または `name` の一致でルックアップ。
-2. ルート定義中に `startPoint` / `endPoint` の `lat` / `lng` がある場合はそれを使用。
-3. いずれも該当しない場合は `null`。
+2. 該当しない場合は `null`。
+
+ブラウザ版では、個別形式のルートの `startPoint` / `endPoint` は引き継がれず、`"unknown_start"` / `"unknown_end"` となります。
 
 #### 3.2.3 スポット（`type: "spot"`）
 
 | プロパティ | 値・型 | 説明 |
 |-----------|--------|------|
-| `id` | String | スポット ID。`spot{連番2桁}_{spotName}` 形式（例 `spot01_見晴台`）またはスポット名 |
+| `id` | String | スポット ID。ブラウザ版はスポット名、CLI 版は `spot{連番2桁}_{spotName}` 形式（例 `spot01_見晴台`） |
 | `name` | String | スポット名称 |
 | `type` | `"spot"` | 固定値 |
 | `source` | `"image_transformed"` | 固定値 |
@@ -176,7 +179,7 @@ GeoReferencer が「GeoJSON 出力」操作で生成するファイルの仕様�
 {
   "type": "Feature",
   "properties": {
-    "id": "spot01_見晴台",
+    "id": "見晴台",
     "name": "見晴台",
     "type": "spot",
     "source": "image_transformed",
@@ -193,8 +196,8 @@ GeoReferencer が「GeoJSON 出力」操作で生成するファイルの仕様�
 
 | プロパティ | 値・型 | 説明 |
 |-----------|--------|------|
-| `id` | String | エリア ID（未指定時は `area_{タイムスタンプ}` を自動付与） |
-| `name` | String | エリア名称（未指定時は `"名称未設定エリア"`） |
+| `id` | String | エリア ID（未指定時は `area_{index}` を自動付与。index は入力配列内の 0 からの連番） |
+| `name` | String | エリア名称（未指定時は `description`、それも無ければ `"エリア {index+1}"`）。現在のブラウザ版では `&` `<` `>` `"` `'` が HTML 実体参照（`&amp;` 等）に変換されて出力される |
 | `type` | `"area"` | 固定値 |
 | `source` | `"image_transformed"` | 固定値 |
 | `description` | `"エリア（GPS変換済）"` | 固定値 |
@@ -226,10 +229,10 @@ GeoReferencer が「GeoJSON 出力」操作で生成するファイルの仕様�
 
 ### 3.3 出力に関する注意事項
 
-- **重複出力の回避**: 同一データが複数の内部データソースに存在する場合、片方のみが出力されます。
-- **スポットの最新採用**: 同一 ID のスポットが複数存在する場合、最新のもののみが出力されます。
-- **ルートのグルーピング**: 中間点はルート ID ごとにグループ化され、各グループが 1 つの LineString Feature として出力されます。
-- **標高**: 国土地理院標高 API から取得した値が利用可能な場合のみ、3 番目の座標要素として含まれます。
+- **重複出力の回避**: 同一データが複数の内部データソースに存在する場合、片方のみが出力されます。ただし同じデータを繰り返し読み込んだ場合は重複して出力されます。
+- **ルートのグルーピング**: ブラウザ版では、複合形式は `routeName`、個別形式は中間点の `name` ごとにグループ化され（未指定同士は同一グループ）、各グループが 1 つの LineString Feature として出力されます。`startPoint` / `endPoint` はグループ先頭の値です。CLI 版はルート定義ごとに 1 Feature を出力します。
+- **個別形式の座標**: ブラウザ版では、ポイント定義または複合形式より後に読み込んだ個別形式のルート／スポットは、ジオリファレンス前の仮座標のまま出力されます。
+- **標高**: 国土地理院標高 API から取得した値、または入力 JSON から引き継いだ値（ブラウザ版はエリア頂点のみ、CLI 版は全種別）がある場合のみ、3 番目の座標要素として含まれます。
 
 ---
 
@@ -489,14 +492,14 @@ GeoJSON 読み込み時、MapEditor はファイルレベルで次の処理を�
 
 ## 8. 関連ドキュメント
 
-- 入力 JSON 仕様: `dataspec-json-202604.md`
+- 入力 JSON 仕様: `dataspec-json-202611.md`
 - Firebase DB 仕様: `firebase-dbspec-202512.md`
-- 機能仕様: `funcspec-202604.md`
-- 利用者の手引: `UsersGuide-202604.md`
+- 機能仕様: `funcspec-202611.md`
+- 利用者の手引: `UsersGuide-202611.md`
 
 ---
 
-**作成日**: 2026 年 4 月 28 日
+**作成日**: 2026 年 11 月 22 日
 **バージョン**: 2.4（GeoReferencer 形式に統合：ID と座標の分離）
 
 **変更履歴**:
