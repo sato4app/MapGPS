@@ -3,15 +3,15 @@
 // 地点・施設の登録・編集は MapEditor の役割。本アプリは読み込んで確認し、公開するだけ。
 // MapEditor は通行止め地点（type: closure）と使用禁止施設（type: facility）を
 // 1つの Closure-*.geojson に入れて出力し、公開も closures データセット1つで行う。
-// 通行止めの公開スキーマの正本は minoh-hiking `docs/publish-api-202608.md` §3.3。
-// 使用禁止施設は MapEditor の出力形式（dataspec-geojson-202612.md §5.5）をそのまま公開する。
+// 公開スキーマの正本は minoh-hiking `docs/publish-api-202612.md` §3.3（通行止め地点 §3.3.1・使用禁止施設 §3.3.2）。
+// 使用禁止施設は MapEditor の出力形式（dataspec-geojson-202612.md §5.5）と同じ形で公開する。
 
 import {
     CLOSURE_STYLES, CLOSURE_ICON_BOX, CLOSURE_KIND_LABELS, CLOSURE_DEFAULT_KIND,
     FACILITY_STYLES, FACILITY_KIND_LABELS, FACILITY_DEFAULT_KIND
 } from './constants.js';
 import { createPointMarker } from './render.js';
-import { roundCoord, escapeHtml, getDateIso } from './utils.js';
+import { roundCoord, escapeHtml, getDateIso, pickText } from './utils.js';
 
 const state = {
     map: null,
@@ -149,9 +149,17 @@ function reopenLine(reopenDate) {
     return `解除予定: ${escapeHtml(reopenDate)}${passed}`;
 }
 
+// 名称（太字）の下に、英語名があれば添える（ハイキングマップデータのポップアップと同じ並び）
+function nameLines(p) {
+    const lines = [`<strong>${escapeHtml(p.name || p.id || '')}</strong>`];
+    const { englishName } = pickText(p, ['englishName']);
+    if (englishName) lines.push(escapeHtml(englishName));
+    return lines;
+}
+
 // ポップアップは公開後に minoh-hiking で見える内容に合わせる
 function closurePopupHtml(p) {
-    const lines = [`<strong>${escapeHtml(p.name || p.id || '')}</strong>`];
+    const lines = nameLines(p);
     const kindLabel = CLOSURE_KIND_LABELS[p.kind];
     if (kindLabel) lines.push(escapeHtml(kindLabel));
     if (p.reason) lines.push(`理由: ${escapeHtml(p.reason)}`);
@@ -164,7 +172,7 @@ function closurePopupHtml(p) {
 // 施設のポップアップは MapEditor と同じ項目を出す。通行止め地点と並んで表示されるため、
 // 区分の前に「使用禁止施設」と添えて、どちらの地点か見分けられるようにする
 function facilityPopupHtml(p) {
-    const lines = [`<strong>${escapeHtml(p.name || p.id || '')}</strong>`];
+    const lines = nameLines(p);
     const kindLabel = FACILITY_KIND_LABELS[p.kind] || FACILITY_KIND_LABELS[FACILITY_DEFAULT_KIND];
     lines.push(`使用禁止施設: ${escapeHtml(kindLabel)}`);
     if (p.reopenDate) lines.push(reopenLine(p.reopenDate));
@@ -222,12 +230,14 @@ export function setVisible(visible) {
 
 // ===== 公開用整形 =====
 
-// 通行止め地点は公開スキーマ（publish-api-202608.md §3.3）のプロパティ順に整形する
+// 通行止め地点は公開スキーマ（publish-api-202612.md §3.3.1）のプロパティ順に整形する。
+// 英語名（englishName）は値があるときだけ送る（契約 3.4〜）
 function toPublishClosure(p) {
     const props = {
         type: 'closure',
         id: p.id || '',
         name: p.name || '',
+        ...pickText(p, ['englishName']),
         kind: p.kind === 'difficult' ? 'difficult' : CLOSURE_DEFAULT_KIND
     };
     if (p.reason) props.reason = p.reason;
@@ -239,13 +249,15 @@ function toPublishClosure(p) {
     return props;
 }
 
-// 使用禁止施設は MapEditor の出力（dataspec-geojson-202612.md §5.5.1）と同じプロパティ順に整形する。
-// spotId（基点のスポットの id）も公開する
+// 使用禁止施設は公開スキーマ（publish-api-202612.md §3.3.2。MapEditor の出力 dataspec-geojson-202612.md §5.5.1 と
+// 同じ）のプロパティ順に整形する。spotId（基点のスポットの id）も公開する。
+// 英語名（englishName。基点のスポットの英語名を MapEditor が写したもの）は値があるときだけ送る（契約 3.4〜）
 function toPublishFacility(p) {
     const props = {
         type: 'facility',
         id: p.id || '',
         name: p.name || '',
+        ...pickText(p, ['englishName']),
         spotId: p.spotId || '',
         kind: p.kind === 'other' ? 'other' : FACILITY_DEFAULT_KIND
     };

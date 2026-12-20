@@ -4,9 +4,11 @@
 **作成日:** 2026年12月11日
 **対象:** MapPublisher（`js/tileData.js`・`js/app.js`・`js/constants.js`・`index.html`・`docs/`）
 **起点:** DownloadArea 2026-12 版（`tile_manifest.json` に標高タイルのレイヤーを追加した。実装済み）
-**関連:** [minoh-hiking 修正仕様書 `changespec-dem-minoh-hiking-202612.md`](changespec-dem-minoh-hiking-202612.md)（3D表示・公開API 契約 3.3）
+**関連:** [minoh-hiking 修正仕様書 `changespec-dem-minoh-hiking-202612.md`](../../DownloadArea/docs/changespec-dem-minoh-hiking-202612.md)（3D表示・公開API 契約 3.3）
 
-> 実装の時期は別途決める。本書は、そのときに必要な修正をまとめたもの。
+> **実装済み**（2026-12-11。§3.4 の任意の注意も入れた）。本書は、そのとき必要だった修正をまとめたもの。
+> 現行の仕様は [機能仕様 §3.5](funcspec-202612.md)・[データ仕様 §5](dataspec-202612.md)・
+> [利用者の手引 7章](usersGuide-202612.md) を正とする。
 
 ---
 

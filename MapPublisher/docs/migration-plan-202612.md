@@ -1,6 +1,6 @@
 # MapPublisher 再構成・ハイキングマップデータ公開移行 実装計画
 
-版: 1.10 / 作成日: 2026-08-18 / 最終更新: 2026-12-08
+版: 1.11 / 作成日: 2026-08-18 / 最終更新: 2026-12-20
 
 対象リポジトリ: **MapPublisher** / **MapEditor** / **minoh-hiking**
 対象契約バージョン: **2.0**
@@ -15,7 +15,7 @@
 > |---|---|---|
 > | `tiles`（地図タイルのダウンロード領域）の追加 | 2.1 | [機能仕様 §3.5](funcspec-202612.md) / [データ仕様 §5](dataspec-202612.md) |
 > | 画面を開閉式に変更、出力を公開済みデータへ変更、失敗時の復元 | 2.1 | [機能仕様 §2.2・§3.7.4・§3.8](funcspec-202612.md) |
-> | **`version` の採番を送信側へ移し、形式を `yyyy.nn` に統一**（§0-3 の決定を覆す） | **3.0** | [機能仕様 §3.7.1](funcspec-202612.md) / minoh-hiking `publish-api-202609.md` §4 |
+> | **`version` の採番を送信側へ移し、形式を `yyyy.nn` に統一**（§0-3 の決定を覆す） | **3.0** | [機能仕様 §3.7.1](funcspec-202612.md) / minoh-hiking `publish-api-202612.md` §4 |
 
 ---
 
@@ -89,7 +89,7 @@ MapEditor                MapPublisher              minoh-hiking (Vercel)        
 
 ### 2.2 公開スキーマ（利用者の表示に必要なものだけを出す）
 
-> **正本は minoh-hiking `docs/publish-api-202609.md` §3。** 以下は計画立案時の要約であり、
+> **正本は minoh-hiking `docs/publish-api-202612.md` §3。** 以下は計画立案時の要約であり、
 > 相違がある場合は仕様書が優先する。
 
 公開データは表示専用であり、編集用の識別子は不要である（§9.2）。MapPublisher が公開時に以下へ整形する。
@@ -162,7 +162,7 @@ MapEditor                MapPublisher              minoh-hiking (Vercel)        
 
 ## 4. 公開API 仕様（契約バージョン 2.0）
 
-> **正本は minoh-hiking `docs/publish-api-202609.md`。** 以下は計画立案時の要約であり、
+> **正本は minoh-hiking `docs/publish-api-202612.md`。** 以下は計画立案時の要約であり、
 > 相違がある場合は仕様書が優先する。検証ルール・エラー文言は本書に書き写さないこと。
 
 ### 4.1 エンドポイント
@@ -438,7 +438,7 @@ version の保存も「取得・キャッシュ保存・描画がすべて成功
 
 ### 7.2 残作業（Phase 5）
 
-正本は minoh-hiking `docs/deployGuide-202609.md` §6.3。本節はその写しではなく、
+正本は minoh-hiking `docs/deployGuide-202612.md` §6.3。本節はその写しではなく、
 MapPublisher 側から見た進捗の把握用である。
 
 | # | 作業 | 状態 |
@@ -625,9 +625,9 @@ MapEditor の spotEditor.js が properties.id を参照している箇所: 0件
 | リポジトリ | ドキュメント | 状態 / 改訂内容 |
 |---|---|---|
 | minoh-hiking | `docs/publish-api-202608.md` | **作成済み**。契約2.0 と公開スキーマの**正本**（その後 2.1 で `tiles` を追加） |
-| MapPublisher | `docs/funcspec-202612.md` | **改訂済み**（本移行では v1.2。現在 **v1.14**）。ClosureEditor 名の解消、編集機能の削除、2データセット公開。§6 は `publish-api-202608.md` への依存項目のみに限定 |
-| MapPublisher | `docs/dataspec-202612.md` | **改訂済み**（本移行では v2.2。現在 **v2.11**）。公開スキーマは正本を参照し、MapEditor から受け取る**入力ファイル**の仕様と整形規則に絞った |
-| MapPublisher | `docs/usersGuide-202612.md` | **改訂済み**（本移行では v1.1。現在 **v1.12**）。編集手順を削除し、ハイキングマップデータの公開手順を追加 |
+| MapPublisher | `docs/funcspec-202612.md` | **改訂済み**（本移行では v1.2。現在 **v1.21**）。ClosureEditor 名の解消、編集機能の削除、2データセット公開。§6 は `publish-api-202608.md` への依存項目のみに限定 |
+| MapPublisher | `docs/dataspec-202612.md` | **改訂済み**（本移行では v2.2。現在 **v2.16**）。公開スキーマは正本を参照し、MapEditor から受け取る**入力ファイル**の仕様と整形規則に絞った |
+| MapPublisher | `docs/usersGuide-202612.md` | **改訂済み**（本移行では v1.1。現在 **v1.19**）。編集手順を削除し、ハイキングマップデータの公開手順を追加 |
 | minoh-hiking | `docs/funcspec-202607.md` | §10.2（契約1.0）を `publish-api-202608.md` への参照に置き換える。§11 のデータファイル仕様を配信経由に改訂。§3.4 ルート端点の補完を §9.2 の方式に改訂 |
 | MapEditor | `docs/dataspec-geojson-202608.md` | 出力は作業用ファイルであり、公開時に MapPublisher が整形することを明記。**コードの修正は不要**（§11） |
 
@@ -653,6 +653,7 @@ MapEditor の spotEditor.js が properties.id を参照している箇所: 0件
 
 | 版 | 日付 | 内容 |
 |---|---|---|
+| 1.11 | 2026-12-20 | §10 のドキュメント版数を現況に更新。minoh-hiking の公開API 仕様書・デプロイ手順書への参照を 202612 のファイル名に更新 |
 | 1.10 | 2026-12-08 | 現行文書（funcspec・dataspec・usersGuide）への参照を 202612 のファイル名に更新。ファイル名の年月を 202612 に改めた |
 | 1.9 | 2026-11-22 | 後始末（§7.2）のうち `vercel.json` の見直しの完了と `tile_buffers.geojson` の削除を反映。現行文書への参照と §10 のドキュメント版数を更新。ファイル名の年月を 202611 に改めた |
 | 1.8 | 2026-08-23 | 契約 3.0（`version` を送信側が指定・形式 `yyyy.nn`）を冒頭の対象外一覧と §0-3 に追記 |

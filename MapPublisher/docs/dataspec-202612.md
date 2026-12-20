@@ -1,6 +1,6 @@
 # MapPublisher データ仕様書（入力 GeoJSON と公開スキーマへの整形）
 
-**バージョン:** 2.15
+**バージョン:** 2.16
 **最終更新日:** 2026年12月20日
 **対象アプリ:** MapPublisher
 **関連:**
@@ -191,6 +191,7 @@ MapEditor は通行止め・通行困難地点（`closure`）と使用禁止施�
 | `type` | `"closure"` | — | ○ | 出力時に付与する |
 | `id` | string | ○ | ○ | 全地点で一意 |
 | `name` | string | ○ | ○ | 地点名 |
+| `englishName` | string | — | △ | 英語名（MapEditor の登録地点の「英語名」）。値があるときのみ（契約 3.4） |
 | `kind` | `closed` / `difficult` | ○ | ○ | §4.3 |
 | `reason` | string | — | △ | 値があるときのみ |
 | `note` | string | — | △ | 値があるときのみ |
@@ -220,7 +221,7 @@ MapEditor は通行止め・通行困難地点（`closure`）と使用禁止施�
 
 ### 4.4 プロパティ（使用禁止施設）
 
-使用禁止施設は**スポットが基点**で、`spotId` でスポットを参照する。名称・位置はスポットに合わせてある
+使用禁止施設は**スポットが基点**で、`spotId` でスポットを参照する。名称・英語名・位置はスポットに合わせてある
 （合わせるのは MapEditor の役割で、本アプリでは照合しない）。入力の形の正本は MapEditor の
 `dataspec-geojson-202612.md` §5.5 である。
 
@@ -229,6 +230,7 @@ MapEditor は通行止め・通行困難地点（`closure`）と使用禁止施�
 | `type` | `"facility"` | ○ | ○ | 取り込みの判定に使う（§4.1） |
 | `id` | string | ○ | ○ | 施設 ID（MapEditor が `F-01` 形式で採番） |
 | `name` | string | ○ | ○ | 基点のスポットの名称 |
+| `englishName` | string | — | △ | 基点のスポットの英語名（MapEditor が写す）。値があるときのみ（契約 3.4） |
 | `spotId` | string | ○ | ○ | 基点のスポットの `id`。無ければ空文字 |
 | `kind` | `prohibited` / `other` | ○ | ○ | §4.3 |
 | `note` | string | — | △ | 値があるときのみ |
@@ -427,15 +429,17 @@ GeoJSON のデータセットでは次のとおり確かめ、満たさなけれ
 | `ポイントGPS` | `type` → `id` → `name` →（`englishName`）→（`description`） |
 | `spot` | `type` → `name` →（`englishName`） |
 | `route` | `type` → `id` →（`name`）→（`englishName`）→ `startPointGPS` → `endPointGPS` |
-| `closure` | `type` → `id` → `name` → `kind` →（`reason`）→（`note`）→（`relatedRoute`）→（`reopenDate`）→ `updatedAt` |
-| `facility` | `type` → `id` → `name` → `spotId` → `kind` →（`note`）→（`reopenDate`）→ `updatedAt` |
+| `closure` | `type` → `id` → `name` →（`englishName`）→ `kind` →（`reason`）→（`note`）→（`relatedRoute`）→（`reopenDate`）→ `updatedAt` |
+| `facility` | `type` → `id` → `name` →（`englishName`）→ `spotId` → `kind` →（`note`）→（`reopenDate`）→ `updatedAt` |
 
 括弧付きは**値があるときのみ**出力する。
 括弧の無い `id` / `name`、facility の `spotId`、および closure・facility の `updatedAt` は、値が無ければ空文字で出力する。
 
-> **facility は MapEditor の出力形式（MapEditor `dataspec-geojson-202612.md` §5.5.1）をそのまま公開する。**
+> **closure・facility の公開スキーマの正本は minoh-hiking `publish-api-202612.md` §3.3（契約 3.4）。**
+> facility は MapEditor の出力形式（MapEditor `dataspec-geojson-202612.md` §5.5.1）と同じ形で、
 > プロパティの順も同じにしてあり、`spotId`（基点のスポットの `id`）も公開する。
 > `kind` は `other` 以外をすべて `prohibited` として出力する。
+> `englishName` は前後の空白を除き、空なら出力しない（mapdata と同じ `pickText`）。
 > 公開API は closures の Feature の `type` を検査しないため、facility も closures として受け付けられる。
 
 ### 7.3 座標
@@ -480,7 +484,7 @@ geometry の座標、および `startPointGPS` / `endPointGPS` を
     {
       "type": "Feature",
       "properties": {
-        "type": "closure", "id": "C-01", "name": "落石地点",
+        "type": "closure", "id": "C-01", "name": "落石地点", "englishName": "Rockfall Point",
         "kind": "closed", "reason": "落石", "updatedAt": "2026-08-10"
       },
       "geometry": { "type": "Point", "coordinates": [135.47261, 34.8391, 184.62] }
@@ -488,7 +492,7 @@ geometry の座標、および `startPointGPS` / `endPointGPS` を
     {
       "type": "Feature",
       "properties": {
-        "type": "facility", "id": "F-01", "name": "トイレ", "spotId": "spot012",
+        "type": "facility", "id": "F-01", "name": "トイレ", "englishName": "Toilet", "spotId": "spot012",
         "kind": "prohibited", "note": "改修工事中", "updatedAt": "2026-12-18"
       },
       "geometry": { "type": "Point", "coordinates": [135.47204, 34.85367, 150.5] }
@@ -583,6 +587,7 @@ geometry の座標、および `startPointGPS` / `endPointGPS` を
 
 | 日付 | バージョン | 内容 |
 |------|-----------|------|
+| 2026-12-20 | 2.16 | 通行止め地点と使用禁止施設の**英語名（`englishName`）**を公開するようにした（公開API 契約 3.4。§4.2・§4.4・§7.2・§7.4 の例）。通行止め地点は MapEditor の登録地点の「英語名」、使用禁止施設は MapEditor が基点のスポットの英語名を写したもの。値があるときだけ `name` の直後に出力する。closure・facility の公開スキーマの正本が minoh-hiking `publish-api-202612.md` §3.3 になった旨を §7.2 に追記 |
 | 2026-12-20 | 2.15 | MapEditor が通行止め地点と同じ `Closure-*.geojson` に入れて出力する**使用禁止施設（`type: facility`）**を入力に追加（§4 を改訂し、§4.4 を新設）。取り込みの判定に施設を加え（§4.1）、施設の `kind`（`prohibited` / `other`）の正規化と警告文を追加（§4.3）。公開するプロパティの順を追加（§7.2・§7.4）。ハイキングマップデータの公開対象外に `facility` を追加（§3.2）。読み込み時のメッセージ（§6.2）、取り違えの判定（§6.3）、出力ファイル名（`_C_D_P_O`。§8.1・§9.1）を更新 |
 | 2026-12-11 | 2.14 | DownloadArea 2026-12 版の `tile_manifest.json` に加わった**標高タイルのレイヤーと `tileset`**（契約 3.3）を反映（§5.1）。`tileset` が無いレイヤーは `std` とみなす。表示する範囲の候補を「ズームレベル」から**「種類＋ズームレベル」**へ改め、種類が違えば同じ z でもまとめないことを追記（§5.4）。画面の件数表示を地図と標高に分けたことを追記（§5.3） |
 | 2026-12-08 | 2.13 | **「公開せずに出力」の出力仕様を追加**（§9 を新設し、変更履歴を §10 へ繰り下げ。§1.3 のデータフローに追記）。公開で送るのと同じ内容を `updatedAt` なしで保存し、ファイル名は §8.1 の形に `_未公開` を付ける。公開API 仕様書の参照先を `publish-api-202612.md` に更新。ファイル名の年月を 202612 に改めた |
