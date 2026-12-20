@@ -107,10 +107,12 @@ export const CLOSURE_DEFAULT_KIND = 'closed';
 
 // マーカーの既定スタイル。minoh-hiking にはまだ施設の表示が無いため、MapEditor の
 // FACILITY_STYLES に合わせる。スポット（青の正方形）に重なるので、角の丸い正方形に記号を描く。
-// prohibited: 使用禁止（赤に白の鍵＝閉鎖）/ other: その他（橙に白の「!」）
+// prohibited: 使用禁止（黄に黒の鍵＝閉鎖）/ other: その他（橙に白の「!」）
+// 使用禁止の地色は通行困難（CLOSURE_STYLES.difficult）と同じ黄。黄の地では白が見えにくいため、
+// 記号は通行困難の「!」と同じ黒で描く（glyphColor）
 export const FACILITY_STYLES = {
-    prohibited: { color: '#DC2626', shape: 'facilityLock', size: 20 },
-    other: { color: '#EA580C', shape: 'facilityExclamation', size: 20 }
+    prohibited: { color: '#FACC15', shape: 'facilityLock', glyphColor: '#111827', size: 20 },
+    other: { color: '#EA580C', shape: 'facilityExclamation', glyphColor: '#ffffff', size: 20 }
 };
 
 // 区分（kind）の表示ラベル

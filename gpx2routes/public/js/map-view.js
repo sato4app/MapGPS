@@ -98,7 +98,8 @@ export class MapView {
         color: STATUS_COLOR[r.st.status], weight: 4, opacity: 0.85, renderer: this.r.routes,
         dashArray: r.st.status === 'NG' ? '4 6' : null,
       }).addTo(this.g.routes);
-      line.bindTooltip(`${r.sId} → ${r.eId}（${r.st.status}）`, { sticky: true });
+      // ツールチップは HTML として出るので、基準geojson の ID は文字を置き換えてから渡す
+      line.bindTooltip(`${escapeHtml(r.sId)} → ${escapeHtml(r.eId)}（${r.st.status}）`, { sticky: true });
       line.on('click', (e) => {
         L.DomEvent.stopPropagation(e);
         this.h.onPointsClick(this.pointsNear(e.latlng, 18), r.rid);
@@ -154,7 +155,7 @@ export class MapView {
       L.circleMarker([la, lo], {
         radius: hot ? 8 : 5, color: '#000', fillColor: hot ? '#ffd400' : '#fff59d', fillOpacity: 1, weight: 2,
         interactive: false, renderer: this.r.gps,
-      }).bindTooltip(id, { permanent: true, direction: 'left', className: hot ? 'lbl gps hot' : 'lbl gps' }).addTo(this.g.gps);
+      }).bindTooltip(escapeHtml(id), { permanent: true, direction: 'left', className: hot ? 'lbl gps hot' : 'lbl gps' }).addTo(this.g.gps);
     }
   }
 

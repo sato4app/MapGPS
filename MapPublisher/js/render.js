@@ -52,10 +52,11 @@ function warningSvg(color, s) {
 }
 
 // 使用禁止施設（MapEditor の施設マーカーと同じ形）。角の丸い正方形に白の縁を付け、
-// 中に白の記号（glyph: 'lock' = 鍵（閉鎖）/ 'exclamation' =「!」）を描く。
+// 中に記号（glyph: 'lock' = 鍵（閉鎖）/ 'exclamation' =「!」）を glyphColor で描く
+// （黄の地の使用禁止は黒、橙の地のその他は白）。
 // 施設はスポット（青の正方形）に重ねて置かれるため、白の縁でスポットから切り離す。
 // 「!」はフォント差をなくすため文字ではなく棒と点で描く
-function facilitySvg(color, s, glyph) {
+function facilitySvg(color, s, glyph, glyphColor = WHITE) {
     const edge = Math.max(1.5, s * 0.08);   // 外側の白の縁
     const radius = s * 0.2;
     const inner = s - edge * 2;
@@ -65,8 +66,8 @@ function facilitySvg(color, s, glyph) {
 
     let mark;
     if (glyph === 'exclamation') {
-        mark = `<line x1="${c}" y1="${f(s * 0.27)}" x2="${c}" y2="${f(s * 0.55)}" stroke="${WHITE}" stroke-width="${f(sw)}" stroke-linecap="round" />`
-            + `<circle cx="${c}" cy="${f(s * 0.72)}" r="${f(sw * 0.6)}" fill="${WHITE}" />`;
+        mark = `<line x1="${c}" y1="${f(s * 0.27)}" x2="${c}" y2="${f(s * 0.55)}" stroke="${glyphColor}" stroke-width="${f(sw)}" stroke-linecap="round" />`
+            + `<circle cx="${c}" cy="${f(s * 0.72)}" r="${f(sw * 0.6)}" fill="${glyphColor}" />`;
     } else {
         // 鍵（南京錠）: 上の半円のつる＋下の胴、胴には地の色で鍵穴を抜く
         const ar = s * 0.15;                       // つるの半径（左右の脚の間隔の半分）
@@ -78,8 +79,8 @@ function facilitySvg(color, s, glyph) {
         const shackle = `M${f(c - ar)},${f(bodyTop + 0.5)} L${f(c - ar)},${f(arcY)} `
             + `A${f(ar)},${f(ar)} 0 0 1 ${f(c + ar)},${f(arcY)} L${f(c + ar)},${f(bodyTop + 0.5)}`;
         const holeR = Math.max(0.9, s * 0.05);
-        mark = `<path d="${shackle}" fill="none" stroke="${WHITE}" stroke-width="${f(shackleW)}" />`
-            + `<rect x="${f(c - bodyW / 2)}" y="${f(bodyTop)}" width="${f(bodyW)}" height="${f(bodyH)}" rx="${f(s * 0.06)}" fill="${WHITE}" />`
+        mark = `<path d="${shackle}" fill="none" stroke="${glyphColor}" stroke-width="${f(shackleW)}" />`
+            + `<rect x="${f(c - bodyW / 2)}" y="${f(bodyTop)}" width="${f(bodyW)}" height="${f(bodyH)}" rx="${f(s * 0.06)}" fill="${glyphColor}" />`
             + `<circle cx="${c}" cy="${f(bodyTop + bodyH * 0.4)}" r="${f(holeR)}" fill="${color}" />`
             + `<rect x="${f(c - holeR * 0.5)}" y="${f(bodyTop + bodyH * 0.4)}" width="${f(holeR)}" height="${f(bodyH * 0.35)}" fill="${color}" />`;
     }
@@ -90,7 +91,8 @@ function facilitySvg(color, s, glyph) {
 }
 
 // 形状のSVG断片を返す。box は当たり領域の一辺、size は描画サイズ。
-function shapeSvg(shape, color, size, box) {
+// glyphColor は施設の記号の色（施設以外の形状では使わない）
+function shapeSvg(shape, color, size, box, glyphColor) {
     const offset = (box - size) / 2; // 当たり領域の中央に形状を置く
 
     if (shape === 'noThoroughfare') {
@@ -101,7 +103,7 @@ function shapeSvg(shape, color, size, box) {
     }
     if (shape === 'facilityLock' || shape === 'facilityExclamation') {
         const glyph = shape === 'facilityExclamation' ? 'exclamation' : 'lock';
-        return `<g transform="translate(${offset},${offset})">${facilitySvg(color, size, glyph)}</g>`;
+        return `<g transform="translate(${offset},${offset})">${facilitySvg(color, size, glyph, glyphColor)}</g>`;
     }
     if (shape === 'triangle') {
         return `<polygon points="${box / 2},${offset} ${offset + size},${offset + size} `
@@ -121,7 +123,7 @@ export function markerHtml(style, box, { hitArea = false } = {}) {
         ? `<rect x="0" y="0" width="${box}" height="${box}" fill="transparent" pointer-events="all" />`
         : '';
     return `<svg width="${box}" height="${box}" viewBox="0 0 ${box} ${box}" style="display:block;">`
-        + hit + shapeSvg(style.shape, style.color, style.size, box) + '</svg>';
+        + hit + shapeSvg(style.shape, style.color, style.size, box, style.glyphColor) + '</svg>';
 }
 
 // 点マーカーを生成する。

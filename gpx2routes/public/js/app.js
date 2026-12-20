@@ -251,8 +251,9 @@ function moveSelection(step) {
   const list = state.ana?.routes || [];
   if (!list.length) return;
   const cur = list.findIndex((r) => r.rid === state.selected);
-  const next = list[(cur + step + list.length) % list.length];
-  selectRoute(next.rid);
+  // 選んでいないときは、↓ で最初、↑ で最後のルートを選ぶ
+  const i = cur < 0 ? (step > 0 ? 0 : list.length - 1) : (cur + step + list.length) % list.length;
+  selectRoute(list[i].rid);
 }
 
 // OK なら次の未判断のルートへ進む。NG は理由を選ぶか書けるよう、このルートにとどまって理由の欄へ移る（Enter で次へ）
