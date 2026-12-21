@@ -141,6 +141,24 @@ export function getNormalizedCounts() {
     return { ...state.normalized };
 }
 
+// ===== 区分「その他」の施設 =====
+// 「その他」は当面運用しない区分（2026-12-21 の運用者の決定）。誤って「その他」で出力したファイルを
+// 公開しないよう、読み込み時のメッセージ・件数欄の注記・公開の確認ダイアログで知らせる。
+// 公開は止めない（運用を始めたときに、このアプリを直さずに公開できるようにするため）。
+// minoh-hiking は「その他」も地図に描くため、公開してしまっても地図で気づける（気づいたら直して再公開する）。
+
+// 区分が「その他」の施設の Feature。読み込んだデータと、これから公開するデータの双方に使う
+export function otherFacilitiesOf(features) {
+    return (features || []).filter(f => f && f.properties
+        && f.properties.type === 'facility' && f.properties.kind === 'other');
+}
+
+// 読み込み時のメッセージと件数欄の注記に出す1行
+export function otherFacilityNote(count) {
+    return `区分が「その他」の施設が${count}件あります（当面は使わない区分です。`
+        + '誤りなら MapEditor で「使用禁止」に直してください）';
+}
+
 // ===== 描画 =====
 
 // 解除予定日（YYYY-MM-DD）の行。過ぎていれば minoh-hiking と同じく注記する（公開前に気づけるように）

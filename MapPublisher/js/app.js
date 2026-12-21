@@ -64,6 +64,8 @@ function updateClosureSummary() {
     const notes = [];
     if (normalized.closures > 0) notes.push(`区分未設定の地点 ${normalized.closures}件を通行止めとして扱います`);
     if (normalized.facilities > 0) notes.push(`区分未設定の施設 ${normalized.facilities}件を使用禁止として扱います`);
+    // 「その他」は当面運用しない区分。公開するまで目に入るよう、読み込み時のメッセージに加えて注記にも出す
+    if (c.other > 0) notes.push(ClosureData.otherFacilityNote(c.other));
     note.textContent = notes.join('\n');
 }
 

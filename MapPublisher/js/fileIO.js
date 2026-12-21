@@ -96,6 +96,8 @@ export function setupClosureLoad(onLoaded) {
         if (result.normalized.facilities > 0) {
             notes.push(`区分が未設定の施設${result.normalized.facilities}件を「使用禁止」として扱います`);
         }
+        // 「その他」は当面運用しない区分。区分の誤りに公開前に気づけるよう知らせる（closureData.js）
+        if (c.other > 0) notes.push(ClosureData.otherFacilityNote(c.other));
 
         if (notes.length > 0) {
             showMessage([msg, ...notes].join('\n'), 'warning');

@@ -91,11 +91,34 @@ function breakdownTiles(manifest) {
 // 公開すると配信中の標高タイルの一覧が消える。減少の一覧にも出るが、
 // レイヤーキーが並ぶだけでは「標高が丸ごと消える」ことに気づきにくい。
 function tileConfirmNotes(publishedData, nextData) {
-    if (!TileData.hasDemTiles(publishedData) || TileData.hasDemTiles(nextData)) return [];
+    // 公開中のデータを取得できなかったとき（null）は比べようがないため出さない
+    if (!publishedData || !TileData.hasDemTiles(publishedData) || TileData.hasDemTiles(nextData)) return [];
     return [
         '【注意】標高タイルの一覧が配信から消えます。',
         '  DownloadArea でルートを読み込まずに出力したファイルではありませんか。'
     ];
+}
+
+// 区分が「その他」の施設を公開しようとしているときに知らせる。「その他」は当面運用しない区分で、
+// 多くは MapEditor での区分の選び間違い（closureData.js の otherFacilitiesOf）。
+// 公開中のデータとの比較ではないため、公開中のデータを取得できなかったときも出す。
+// 名称を並べ、どの施設を直せばよいか分かるようにする（多いときは先頭の数件だけ）
+const OTHER_FACILITY_LIST_MAX = 5;
+
+function closureConfirmNotes(publishedData, nextData) {
+    const others = ClosureData.otherFacilitiesOf(nextData.features);
+    if (others.length === 0) return [];
+
+    const lines = [`【注意】区分が「その他」の施設が ${others.length}件あります（当面は使わない区分です）:`];
+    others.slice(0, OTHER_FACILITY_LIST_MAX).forEach(f => {
+        const p = f.properties;
+        lines.push(`  ${p.name || '（名称なし）'}（${p.id || 'id なし'}）`);
+    });
+    if (others.length > OTHER_FACILITY_LIST_MAX) {
+        lines.push(`  ほか ${others.length - OTHER_FACILITY_LIST_MAX}件`);
+    }
+    lines.push('  誤りなら「キャンセル」を押し、MapEditor で区分を「使用禁止」に直して出力し直してください。');
+    return lines;
 }
 
 // ===== 出力ファイル名 =====
@@ -116,6 +139,7 @@ function fileVersion(published) {
 // GeoJSON ではないため（契約 2.1 §3.6）。共通処理から FeatureCollection の
 // 決め打ちを外し、形の違いはこの表に閉じ込める。
 // confirmNotes（任意）は、確認ダイアログに足す注意の行を返す（公開中のデータ, これから公開するデータ）。
+// 公開中のデータを取得できなかったときは、公開中のデータに null を渡す。
 //
 // 並び順は index.html のパネルと揃える（更新頻度の高い順）。
 const DATASETS = {
@@ -136,10 +160,13 @@ const DATASETS = {
         validate: validateGeoJson,
         count: countFeatures,
         breakdown: breakdownClosures,
-        // 区分の並びは MapEditor の出力名（Closure-{日付}_C_D_P_O）に揃える
+        confirmNotes: closureConfirmNotes,
+        // 区分の並びは MapEditor の出力名（Closure-{日付}_C_D_P）に揃える。
+        // 施設の区分「その他」は当面運用しないため、MapEditor と同じく1件以上のときだけ _Other{件数} を付ける
         fileName: p => {
             const c = ClosureData.countsOf(p.features);
-            return `Closure-${fileVersion(p)}_C${c.closed}_D${c.difficult}_P${c.prohibited}_O${c.other}.geojson`;
+            const other = c.other > 0 ? `_Other${c.other}` : '';
+            return `Closure-${fileVersion(p)}_C${c.closed}_D${c.difficult}_P${c.prohibited}${other}.geojson`;
         }
     },
     mapdata: {
@@ -571,8 +598,9 @@ async function publishDataset(dataset) {
     }
 
     const next = { version, breakdown: dataset.breakdown(data), count: dataset.count(data) };
-    // 公開中のデータを取得できなかったときは比べようがないため、注意は出さない
-    const notes = publishedData && dataset.confirmNotes
+    // データセット固有の注意。公開中のデータを取得できなかったときは null を渡し、
+    // 公開中との比較が要る注意（タイルの標高）は出さず、これから公開するデータだけで分かる注意（施設の「その他」）は出す
+    const notes = dataset.confirmNotes
         ? dataset.confirmNotes(publishedData, data)
         : [];
 
