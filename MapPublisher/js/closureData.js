@@ -161,10 +161,16 @@ export function otherFacilityNote(count) {
 
 // ===== 描画 =====
 
-// 解除予定日（YYYY-MM-DD）の行。過ぎていれば minoh-hiking と同じく注記する（公開前に気づけるように）
-function reopenLine(reopenDate) {
-    const passed = reopenDate < getDateIso() ? '（予定日を過ぎています）' : '';
-    return `解除予定: ${escapeHtml(reopenDate)}${passed}`;
+// 規制開始日・解除予定日（YYYY-MM-DD）の行。MapEditor と同じく規制開始 → 解除予定の順に出す。
+// 解除予定日を過ぎていれば minoh-hiking と同じく注記する（公開前に気づけるように）
+function dateLines(p) {
+    const lines = [];
+    if (p.startDate) lines.push(`規制開始: ${escapeHtml(p.startDate)}`);
+    if (p.reopenDate) {
+        const passed = p.reopenDate < getDateIso() ? '（予定日を過ぎています）' : '';
+        lines.push(`解除予定: ${escapeHtml(p.reopenDate)}${passed}`);
+    }
+    return lines;
 }
 
 // 名称（太字）の下に、英語名があれば添える（ハイキングマップデータのポップアップと同じ並び）
@@ -181,7 +187,7 @@ function closurePopupHtml(p) {
     const kindLabel = CLOSURE_KIND_LABELS[p.kind];
     if (kindLabel) lines.push(escapeHtml(kindLabel));
     if (p.reason) lines.push(`理由: ${escapeHtml(p.reason)}`);
-    if (p.reopenDate) lines.push(reopenLine(p.reopenDate));
+    lines.push(...dateLines(p));
     if (p.note) lines.push(escapeHtml(p.note));
     if (p.updatedAt) lines.push(`更新日: ${escapeHtml(p.updatedAt)}`);
     return lines.join('<br>');
@@ -193,7 +199,7 @@ function facilityPopupHtml(p) {
     const lines = nameLines(p);
     const kindLabel = FACILITY_KIND_LABELS[p.kind] || FACILITY_KIND_LABELS[FACILITY_DEFAULT_KIND];
     lines.push(`使用禁止施設: ${escapeHtml(kindLabel)}`);
-    if (p.reopenDate) lines.push(reopenLine(p.reopenDate));
+    lines.push(...dateLines(p));
     if (p.note) lines.push(escapeHtml(p.note));
     if (p.updatedAt) lines.push(`更新日: ${escapeHtml(p.updatedAt)}`);
     return lines.join('<br>');
@@ -248,6 +254,11 @@ export function setVisible(visible) {
 
 // ===== 公開用整形 =====
 
+// 規制開始日（startDate。公開API 契約 3.5〜）は MapEditor が 2026-12-21 に加えた項目で、値があるときだけ送る。
+// 利用者アプリ（minoh-hiking）は、規制開始日を迎えるまでその地点・施設を地図に表示しない。
+// 形式（YYYY-MM-DD の実在日付）は MapEditor の日付入力で決まり、検査は reopenDate と同じくサーバーが行う
+// （不正なら 400 の理由をそのまま表示する）。置き場所は MapEditor の出力と同じく reopenDate の直前
+
 // 通行止め地点は公開スキーマ（publish-api-202612.md §3.3.1）のプロパティ順に整形する。
 // 英語名（englishName）は値があるときだけ送る（契約 3.4〜）
 function toPublishClosure(p) {
@@ -261,6 +272,7 @@ function toPublishClosure(p) {
     if (p.reason) props.reason = p.reason;
     if (p.note) props.note = p.note;
     if (p.relatedRoute) props.relatedRoute = p.relatedRoute;
+    if (p.startDate) props.startDate = p.startDate;
     // 形式（YYYY-MM-DD の実在日付）の検査はサーバーが行う（不正なら 400 の理由をそのまま表示する）
     if (p.reopenDate) props.reopenDate = p.reopenDate;
     props.updatedAt = p.updatedAt || '';
@@ -280,6 +292,7 @@ function toPublishFacility(p) {
         kind: p.kind === 'other' ? 'other' : FACILITY_DEFAULT_KIND
     };
     if (p.note) props.note = p.note;
+    if (p.startDate) props.startDate = p.startDate;
     // 形式の検査はサーバーが行う（closures の reopenDate として通行止め地点と同じ検査を受ける）
     if (p.reopenDate) props.reopenDate = p.reopenDate;
     props.updatedAt = p.updatedAt || '';
