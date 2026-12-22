@@ -105,8 +105,9 @@ export const CLOSURE_DEFAULT_KIND = 'closed';
 // MapEditor が通行止め地点と同じ Closure-*.geojson に入れて出力する。スポットが基点で、
 // spotId でスポットを参照し、位置・名称はスポットに合わせてある（MapEditor の役割）。
 
-// マーカーの既定スタイル。形状と色は MapEditor の FACILITY_STYLES、minoh-hiking の既定値
-// （config.js の MARKER_TYPES。サイズは 14px）と同じ。スポット（青の正方形）に重なるので、角の丸い正方形に記号を描く。
+// マーカーの既定スタイル。形状・色・サイズは MapEditor の FACILITY_STYLES、minoh-hiking の既定値
+// （config.js の MARKER_TYPES の facilityProhibited。20px。その他も同じ大きさで描く）と同じ。
+// スポット（青の正方形）に重なるので、角の丸い正方形に記号を描く。
 // prohibited: 使用禁止（黄に黒の鍵＝閉鎖）/ other: その他（橙に白の「!」）
 // 使用禁止の地色は通行困難（CLOSURE_STYLES.difficult）と同じ黄。黄の地では白が見えにくいため、
 // 記号は通行困難の「!」と同じ黒で描く（glyphColor）
